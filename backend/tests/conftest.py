@@ -1,15 +1,24 @@
+import asyncio
 import os
-from collections.abc import Iterator
+import subprocess
+from collections.abc import AsyncIterator, Iterator
 
+import asyncpg
 import pytest
+import pytest_asyncio
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-# Defaults match docker-compose.yml, so tests run against the local stack.
-os.environ.setdefault("DATABASE_URL", "postgresql://learn:learn@localhost:5432/learn")
+# Tests always use their own database, learn_test, and rebuild it on every run, so
+# they can never wipe your local data. Override with TEST_DATABASE_URL if needed.
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql://learn:learn@localhost:5432/learn_test"
+)
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("ENVIRONMENT", "test")
 
 from app.core.config import Settings
+from app.core.database import create_engine
 from app.main import create_app
 
 
@@ -30,6 +39,35 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip)
 
 
+async def _recreate_database(url: str) -> None:
+    *server, name = url.rsplit("/", 1)
+    conn = await asyncpg.connect(f"{server[0]}/postgres")
+    try:
+        await conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        await conn.execute(f'CREATE DATABASE "{name}"')
+    finally:
+        await conn.close()
+
+
+def _alembic(*args: str) -> None:
+    result = subprocess.run(["alembic", *args], capture_output=True, text=True)
+    if result.returncode != 0:
+        pytest.exit(f"alembic {' '.join(args)} failed:\n{result.stderr}", returncode=1)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_database() -> None:
+    """Once per test run: build learn_test from nothing with the migrations.
+
+    It also undoes every migration and applies them again, which proves each
+    one can be rolled back, as a production rollback would need.
+    """
+    asyncio.run(_recreate_database(os.environ["DATABASE_URL"]))
+    _alembic("upgrade", "head")
+    _alembic("downgrade", "base")
+    _alembic("upgrade", "head")
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings()
@@ -40,3 +78,33 @@ def client(settings: Settings) -> Iterator[TestClient]:
     # Using TestClient as a context manager runs the app's startup and shutdown.
     with TestClient(create_app(settings)) as test_client:
         yield test_client
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def db_engine() -> AsyncIterator[AsyncEngine]:
+    engine = create_engine(Settings())
+    yield engine
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """A database session whose changes are thrown away after each test.
+
+    Everything a test writes happens inside one transaction that is rolled back
+    at the end, so every test starts from the same empty tables, and tests can
+    never affect each other.
+    """
+    async with db_engine.connect() as connection:
+        transaction = await connection.begin()
+        session = AsyncSession(
+            bind=connection,
+            expire_on_commit=False,
+            # A test's own commit() becomes a savepoint inside the outer transaction.
+            join_transaction_mode="create_savepoint",
+        )
+        try:
+            yield session
+        finally:
+            await session.close()
+            await transaction.rollback()

@@ -10,6 +10,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0",
     "asyncpg>=0.30",
     "redis>=5.2",
+    "alembic>=1.14",
 ]
 
 [dependency-groups]
@@ -34,7 +35,7 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # assert is how pytest works
+"tests/**" = ["S101", "S603", "S607", "S608"]  # assert is how pytest works; tests run alembic
 
 [tool.mypy]
 strict = true
@@ -50,3 +51,13 @@ markers = [
     "exercise: a learning exercise; skipped unless you pass --run-exercises",
 ]
 addopts = "--strict-markers"
+
+[[tool.mypy.overrides]]
+# asyncpg ships no type information.
+module = ["asyncpg"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Exercise tests use attributes that only exist once you solve the exercise.
+module = ["tests.exercises.*"]
+warn_unused_ignores = false

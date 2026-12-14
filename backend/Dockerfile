@@ -9,6 +9,8 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY app ./app
+COPY alembic.ini ./
+COPY migrations ./migrations
 
 # ---- Runtime stage: only what the app needs to run ----
 FROM python:3.12-slim AS runtime
@@ -18,6 +20,9 @@ RUN useradd --create-home --uid 10001 appuser
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /app/app ./app
+# Migrations ship with the image, so a deploy can run them with the exact same code.
+COPY --from=build /app/alembic.ini ./
+COPY --from=build /app/migrations ./migrations
 USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"
