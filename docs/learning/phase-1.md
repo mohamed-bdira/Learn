@@ -68,19 +68,13 @@ Hint 1: the client
 
 `from redis.asyncio import Redis`, then `Redis.from_url(str(settings.redis_url))`. Look at how the database engine is created and closed in the same function.
 
-
-
 Hint 2: the check
 
 A check is a function with no arguments that returns something awaitable and raises on failure. `redis.ping()` raises when Redis is unreachable. Look at how the `"database"` entry wraps `ping_database(engine)` in a lambda.
 
-
-
 Hint 3: closing
 
 The async client has an `aclose()` method.
-
-
 
 ### Check-in questions
 
@@ -238,13 +232,9 @@ Hint: the model line
 
 It has the same shape as the `email` line, with a different name, type and column type: `name: Mapped[python type] = mapped_column(column type)`.
 
-
-
 Hint: "Target database is not up to date"
 
 Run `make migrate` first, then `make migration ...` again. Alembic only creates a new migration when your database already has all the previous ones.
-
-
 
 ### Check-in questions
 
@@ -284,10 +274,11 @@ Think of a hotel key card: it opens only your own room, whichever door you try. 
 1. **A restricted role.** The migration creates a database role called `app_user`. The policies apply to it. The table owner (who runs migrations) is not restricted, like a hotel manager's master key.
 2. **Saying which tenant we act for.** Before running a request's queries, the API calls `set_tenant()` in `backend/app/db/tenancy.py`. It runs two commands:
    ```sql
-   SET LOCAL ROLE app_user;                              -- use the restricted key card
-   SELECT set_config('app.tenant_id', '<acme id>', true); -- the card is for Acme's rooms
+     SET LOCAL ROLE app_user;                              -- use the restricted key card
+     SELECT set_config('app.tenant_id', '<acme id>', true); -- the card is for Acme's rooms
    ```
-   `LOCAL` and the `true` mean: only for this transaction. When the request ends, both are forgotten, so the next request on the same connection can't inherit Acme's card by accident.
+
+     `LOCAL` and the `true` mean: only for this transaction. When the request ends, both are forgotten, so the next request on the same connection can't inherit Acme's card by accident.
 3. **The policies** (in `backend/migrations/versions/20261214_0003_row_level_security.py`):
    - On `tenants`: a tenant sees only its own row.
    - On `memberships`: a tenant sees, changes and deletes only its own rows (`USING`), and cannot create a row for another tenant (`WITH CHECK`).
@@ -298,6 +289,7 @@ The `users` table has no policy: a person can belong to several organizations, s
 ### The tests
 
 `backend/tests/test_tenant_isolation.py` creates two tenants, Acme and Globex, then acts as Acme and runs queries **without any tenant filter**, simulating the bug. It checks that Acme:
+
 - sees only its own memberships and its own tenant row
 - cannot update or delete Globex's rows (0 rows affected)
 - cannot insert a membership into Globex (the database refuses)
@@ -321,6 +313,7 @@ INSERT INTO tenants (id, name, slug) VALUES
   ('22222222-2222-2222-2222-222222222222', 'Globex', 'globex');
 SELECT slug FROM tenants;
 ```
+
 You see both: the owner has the master key.
 
 Now act like the API does:
@@ -330,19 +323,22 @@ BEGIN;
 SET LOCAL ROLE app_user;
 SELECT slug FROM tenants;
 ```
+
 **0 rows.** The restricted role with no tenant set sees nothing.
 
 ```sql
 SELECT set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
 SELECT slug FROM tenants;
 ```
-**Only `acme`.** The query has no `WHERE`, yet Globex is hidden.
+
+**Only** `acme`**.** The query has no `WHERE`, yet Globex is hidden.
 
 ```sql
 ROLLBACK;
 SELECT slug FROM tenants;
 \q
 ```
+
 After `ROLLBACK` the transaction is over, the role and tenant are forgotten, and you see both again as the owner.
 
 ### Exercise 3: break it on purpose
@@ -350,6 +346,7 @@ After `ROLLBACK` the transaction is over, the role and tenant are forgotten, and
 Security code is only trustworthy if you've seen its tests catch a failure. In this exercise you switch the protection off, watch the tests catch it, then put it back. No Python to write.
 
 **Step 1: create a branch, and check everything is green**
+
 ```bash
 git checkout main
 git pull
@@ -357,38 +354,47 @@ git checkout -b test/break-row-level-security
 make test
 ```
 
-**Step 2: switch off row-level security on `memberships`**
+**Step 2: switch off row-level security on** `memberships`
 
 Open `backend/migrations/versions/20261214_0003_row_level_security.py`. Find these two lines:
+
 ```python
     op.execute("ALTER TABLE memberships ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE memberships FORCE ROW LEVEL SECURITY")
 ```
+
 Put a `#` at the start of each line (after the spaces), which turns them into comments that Python ignores:
+
 ```python
     # op.execute("ALTER TABLE memberships ENABLE ROW LEVEL SECURITY")
     # op.execute("ALTER TABLE memberships FORCE ROW LEVEL SECURITY")
 ```
+
 Save.
 
 **Step 3: run the tests**
+
 ```bash
 make test
 ```
+
 Several tests in `test_tenant_isolation.py` now fail. Read the short summary at the bottom: which tests failed? Pick one and read its error. What did Acme see or do that it shouldn't have?
 
 **Step 4: write down what you saw** in your journal (Step 1.3 below): which tests failed, and in one sentence what each failure would mean for a real customer.
 
 **Step 5: put it back**
+
 ```bash
 git checkout -- backend/migrations/versions/20261214_0003_row_level_security.py
 make test
 ```
+
 `git checkout -- <file>` throws away your changes to that file. All green again.
 
 **Step 6: one more experiment (optional).** Instead, remove only the `FORCE` line, and run the tests. Do they still pass? Look up what `FORCE ROW LEVEL SECURITY` does and write the answer in your journal. (Hint: it's about who owns the table. Our tests act as `app_user`, not the owner, so think about why it is still worth having.)
 
 **Step 7: commit only your journal**, then push and open a pull request:
+
 ```bash
 git status            # the migration file must NOT be listed
 git add docs/
@@ -423,4 +429,20 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.3
 
--
+- Failed tests:  
+FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_sees_only_its_own_memberships - assert 3 == 2
+
+  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_without_a_tenant_nothing_is_visible - assert 3 == 0
+
+  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_an_unknown_tenant_sees_nothing - assert 3 == 0
+
+  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_cannot_change_another_tenants_rows - assert 1 == 0
+
+  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_cannot_delete_another_tenants_rows - AssertionError: assert [] == [UUID('8c077e...2aa9b2476f5')]
+
+  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_cannot_add_rows_to_another_tenant - Failed: DID NOT RAISE DBAPIError
+- Questions:  
+1) it checks the database and it makes sure every row is how it's supposed to be, code review only reviews the code itself
+- 2) everything is tied to a tenant, is the tenant themselves are missing, it doesn't matter to show what they relate to
+- 3) i don't know tbh
+- 4) the users table includes tenants and organizations, the tenants policy should be only on the tenants table
