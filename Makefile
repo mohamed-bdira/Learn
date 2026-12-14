@@ -4,7 +4,7 @@
 help:  ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-up:  ## Start the local stack (Postgres, Redis, MinIO, API) in Docker
+up:  ## Start the local stack (Postgres, Redis, API) in Docker
 	docker compose up -d --build
 
 down:  ## Stop the local stack (data is kept)

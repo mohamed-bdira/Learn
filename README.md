@@ -13,7 +13,7 @@ Phase 1 (foundation) in progress. See [docs/progress.md](docs/progress.md).
 You need [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral.sh/uv/) and `make`.
 
 ```bash
-make up          # start Postgres, Redis, MinIO and the API in Docker
+make up          # start Postgres, Redis and the API in Docker
 curl localhost:8000/readyz
 make test        # run the backend tests (needs `make up` first)
 make help        # list every command

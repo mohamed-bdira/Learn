@@ -27,7 +27,11 @@ services:
       retries: 10
 
   minio:
-    # S3-compatible storage, standing in for Cloudflare R2 locally (used from Phase 2).
+    # S3-compatible storage, standing in for Cloudflare R2 locally. Not needed
+    # until Phase 2, so it only starts with `docker compose --profile storage up`.
+    # TODO(phase 2): the minio/minio image was removed from Docker Hub; choose a
+    # maintained S3-compatible image before using this service.
+    profiles: [storage]
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
