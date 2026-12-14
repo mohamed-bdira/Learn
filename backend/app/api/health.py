@@ -31,7 +31,10 @@ def get_readiness_checks(request: Request) -> dict[str, ReadinessCheck]:
     """
     engine = request.app.state.db_engine
     redis = request.app.state.redis
-    return {"database": lambda: ping_database(engine), "redis": lambda: redis.ping()}
+    return {
+        "database": lambda: ping_database(engine),
+        "redis": lambda: redis.ping(),
+    }
 
 
 @router.get("/healthz")

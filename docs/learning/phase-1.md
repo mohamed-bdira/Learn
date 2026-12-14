@@ -64,23 +64,23 @@ make exercises
 5. Run `make exercises`, then `make check`.
 6. Commit, push, open a pull request, and paste the link to me for review.
 
-<details>
-<summary>Hint 1: the client</summary>
+Hint 1: the client
 
 `from redis.asyncio import Redis`, then `Redis.from_url(str(settings.redis_url))`. Look at how the database engine is created and closed in the same function.
-</details>
 
-<details>
-<summary>Hint 2: the check</summary>
+
+
+Hint 2: the check
 
 A check is a function with no arguments that returns something awaitable and raises on failure. `redis.ping()` raises when Redis is unreachable. Look at how the `"database"` entry wraps `ping_database(engine)` in a lambda.
-</details>
 
-<details>
-<summary>Hint 3: closing</summary>
+
+
+Hint 3: closing
 
 The async client has an `aclose()` method.
-</details>
+
+
 
 ### Check-in questions
 
@@ -97,4 +97,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.1
 
--
+- 1) because we have not connected the database yet, we just have it sitting there with no scerets or credentials connected.
+- 2) the cash would renew everytime, since it will be pinged on eevry request
+- 3) honestly no clue
+- 3) for the ci check i think
