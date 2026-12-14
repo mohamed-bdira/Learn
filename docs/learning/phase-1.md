@@ -429,7 +429,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.3
 
-- - Failed tests (after switching off RLS on memberships):
+- Failed tests (after switching off RLS on memberships):
 
     - `test_a_tenant_sees_only_its_own_memberships`: Acme saw 3 rows instead of 2. A customer would see another company's members.
 
