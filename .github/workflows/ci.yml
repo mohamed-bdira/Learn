@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: the workflow can only read the repo.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: learn
+          POSTGRES_PASSWORD: learn
+          POSTGRES_DB: learn
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U learn -d learn"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout does not
+      # support yet, so we check out with plain git. github.sha is the commit
+      # being tested (for a pull request, the result of merging it into main).
+      - name: Check out (SHA-256 repository)
+        working-directory: .
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch --quiet --depth=1 origin "${{ github.sha }}"
+          git checkout --quiet FETCH_HEAD
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy app tests
+      - name: Test
+        run: uv run pytest --cov=app --cov-report=term-missing
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout does not
+      # support yet, so we check out with plain git. github.sha is the commit
+      # being tested (for a pull request, the result of merging it into main).
+      - name: Check out (SHA-256 repository)
+        working-directory: .
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch --quiet --depth=1 origin "${{ github.sha }}"
+          git checkout --quiet FETCH_HEAD
+      - name: Build the API image
+        run: docker build -t learn-api:ci backend
