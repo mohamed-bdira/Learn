@@ -429,20 +429,26 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.3
 
-- Failed tests:  
-FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_sees_only_its_own_memberships - assert 3 == 2
+- - Failed tests (after switching off RLS on memberships):
 
-  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_without_a_tenant_nothing_is_visible - assert 3 == 0
+    - `test_a_tenant_sees_only_its_own_memberships`: Acme saw 3 rows instead of 2. A customer would see another company's members.
 
-  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_an_unknown_tenant_sees_nothing - assert 3 == 0
+    - `test_without_a_tenant_nothing_is_visible`: with no tenant set, 3 rows were visible instead of 0. A bug that forgets to set the tenant would show everyone's data.
 
-  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_cannot_change_another_tenants_rows - assert 1 == 0
+    - `test_an_unknown_tenant_sees_nothing`: a fake tenant id saw 3 rows. Anyone with a made-up id could read all data.
 
-  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_cannot_delete_another_tenants_rows - AssertionError: assert [] == [UUID('8c077e...2aa9b2476f5')]
+    - `test_a_tenant_cannot_change_another_tenants_rows`: Acme changed 1 of Globex's rows. A customer could change another company's roles.
 
-  FAILED tests/test_tenant_[isolation.py](http://isolation.py)::test_a_tenant_cannot_add_rows_to_another_tenant - Failed: DID NOT RAISE DBAPIError
-- Questions:  
-1) it checks the database and it makes sure every row is how it's supposed to be, code review only reviews the code itself
-- 2) everything is tied to a tenant, is the tenant themselves are missing, it doesn't matter to show what they relate to
-- 3) i don't know tbh
-- 4) the users table includes tenants and organizations, the tenants policy should be only on the tenants table
+    - `test_a_tenant_cannot_delete_another_tenants_rows`: Acme deleted Globex's row. A customer could remove another company's members.
+
+    - `test_a_tenant_cannot_add_rows_to_another_tenant`: the database accepted the insert. A customer could add themselves to another company.
+
+  - Questions:
+
+    1. RLS checks every query inside the database, even when a developer forgets the tenant filter. A code review can miss a forgotten filter; the database never does.
+
+    2. An empty tenant becomes NULL, and `tenant_id = NULL` is never true, so no rows match. It fails closed: if something is wrong, show nothing instead of leaking everything.
+
+    3. Connections are reused between requests. LOCAL means the role and tenant are forgotten when the transaction ends, so the next request can't inherit the previous customer's tenant.
+
+    4. `users` has no tenant_id: one person can belong to several tenants. Tenant links live in `memberships`, which is protected. Which users you can see will be checked in the API (step 1.4).
