@@ -253,6 +253,156 @@ Run `make migrate` first, then `make migration ...` again. Alembic only creates 
 3. What happens to a user when the organization they belong to is deleted? What happens to their membership?
 4. Why does every database test run inside a transaction that gets rolled back?
 
+## Step 1.3: row-level security (tenant isolation)
+
+This step makes the **database itself** guarantee that one organization can never see another organization's data, even if our code has a bug.
+
+### The problem
+
+Every organization's memberships live in the same `memberships` table. To show Acme its members, the code must remember to ask for Acme's rows only:
+
+```sql
+SELECT * FROM memberships WHERE tenant_id = '<acme id>';
+```
+
+Now imagine one day someone writes a new feature and forgets the `WHERE tenant_id = ...` part. Acme would see Globex's members. In a real product that is a data breach: the worst kind of bug a multi-tenant SaaS can have, and one of the most common.
+
+Checking every query in code review is not enough: people miss things. We want a safety net that works even when the code is wrong.
+
+### The idea: the database adds the filter by itself
+
+Postgres has a feature called **row-level security** (RLS). You attach a rule, called a **policy**, to a table:
+
+> "Only show rows whose `tenant_id` equals the tenant this request is acting for."
+
+From then on, Postgres adds that condition to **every** query on the table, automatically. The forgotten `WHERE` no longer matters: the database adds it anyway.
+
+Think of a hotel key card: it opens only your own room, whichever door you try. You don't need to remember which doors not to open.
+
+### How it works in our code, step by step
+
+1. **A restricted role.** The migration creates a database role called `app_user`. The policies apply to it. The table owner (who runs migrations) is not restricted, like a hotel manager's master key.
+2. **Saying which tenant we act for.** Before running a request's queries, the API calls `set_tenant()` in `backend/app/db/tenancy.py`. It runs two commands:
+   ```sql
+   SET LOCAL ROLE app_user;                              -- use the restricted key card
+   SELECT set_config('app.tenant_id', '<acme id>', true); -- the card is for Acme's rooms
+   ```
+   `LOCAL` and the `true` mean: only for this transaction. When the request ends, both are forgotten, so the next request on the same connection can't inherit Acme's card by accident.
+3. **The policies** (in `backend/migrations/versions/20261214_0003_row_level_security.py`):
+   - On `tenants`: a tenant sees only its own row.
+   - On `memberships`: a tenant sees, changes and deletes only its own rows (`USING`), and cannot create a row for another tenant (`WITH CHECK`).
+4. **No tenant set = nothing visible.** If someone forgets to call `set_tenant()`, the setting is empty, and the policy matches no rows. Failing *closed* (showing nothing) is safe; failing *open* (showing everything) would be the breach.
+
+The `users` table has no policy: a person can belong to several organizations, so users don't belong to one tenant. The API will control access to users in step 1.4.
+
+### The tests
+
+`backend/tests/test_tenant_isolation.py` creates two tenants, Acme and Globex, then acts as Acme and runs queries **without any tenant filter**, simulating the bug. It checks that Acme:
+- sees only its own memberships and its own tenant row
+- cannot update or delete Globex's rows (0 rows affected)
+- cannot insert a membership into Globex (the database refuses)
+
+It also checks that with no tenant set, or with an unknown tenant, nothing is visible.
+
+These are some of the most valuable tests in the project. If they ever fail, stop everything.
+
+### Try it
+
+```bash
+make migrate
+make db-shell
+```
+
+At the `learn=#` prompt, paste these one at a time. First, as the owner, create two organizations:
+
+```sql
+INSERT INTO tenants (id, name, slug) VALUES
+  ('11111111-1111-1111-1111-111111111111', 'Acme', 'acme'),
+  ('22222222-2222-2222-2222-222222222222', 'Globex', 'globex');
+SELECT slug FROM tenants;
+```
+You see both: the owner has the master key.
+
+Now act like the API does:
+
+```sql
+BEGIN;
+SET LOCAL ROLE app_user;
+SELECT slug FROM tenants;
+```
+**0 rows.** The restricted role with no tenant set sees nothing.
+
+```sql
+SELECT set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+SELECT slug FROM tenants;
+```
+**Only `acme`.** The query has no `WHERE`, yet Globex is hidden.
+
+```sql
+ROLLBACK;
+SELECT slug FROM tenants;
+\q
+```
+After `ROLLBACK` the transaction is over, the role and tenant are forgotten, and you see both again as the owner.
+
+### Exercise 3: break it on purpose
+
+Security code is only trustworthy if you've seen its tests catch a failure. In this exercise you switch the protection off, watch the tests catch it, then put it back. No Python to write.
+
+**Step 1: create a branch, and check everything is green**
+```bash
+git checkout main
+git pull
+git checkout -b test/break-row-level-security
+make test
+```
+
+**Step 2: switch off row-level security on `memberships`**
+
+Open `backend/migrations/versions/20261214_0003_row_level_security.py`. Find these two lines:
+```python
+    op.execute("ALTER TABLE memberships ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE memberships FORCE ROW LEVEL SECURITY")
+```
+Put a `#` at the start of each line (after the spaces), which turns them into comments that Python ignores:
+```python
+    # op.execute("ALTER TABLE memberships ENABLE ROW LEVEL SECURITY")
+    # op.execute("ALTER TABLE memberships FORCE ROW LEVEL SECURITY")
+```
+Save.
+
+**Step 3: run the tests**
+```bash
+make test
+```
+Several tests in `test_tenant_isolation.py` now fail. Read the short summary at the bottom: which tests failed? Pick one and read its error. What did Acme see or do that it shouldn't have?
+
+**Step 4: write down what you saw** in your journal (Step 1.3 below): which tests failed, and in one sentence what each failure would mean for a real customer.
+
+**Step 5: put it back**
+```bash
+git checkout -- backend/migrations/versions/20261214_0003_row_level_security.py
+make test
+```
+`git checkout -- <file>` throws away your changes to that file. All green again.
+
+**Step 6: one more experiment (optional).** Instead, remove only the `FORCE` line, and run the tests. Do they still pass? Look up what `FORCE ROW LEVEL SECURITY` does and write the answer in your journal. (Hint: it's about who owns the table. Our tests act as `app_user`, not the owner, so think about why it is still worth having.)
+
+**Step 7: commit only your journal**, then push and open a pull request:
+```bash
+git status            # the migration file must NOT be listed
+git add docs/
+git commit -m "Exercise 3: journal on breaking row-level security"
+git push -u origin test/break-row-level-security
+```
+
+### Check-in questions
+
+1. In your own words: what problem does row-level security solve that code review doesn't?
+2. Why does a missing tenant show *nothing* instead of *everything*? Why does that matter?
+3. Why are the role and tenant set with `LOCAL` (only for the current transaction)?
+4. Why doesn't the `users` table have a tenant policy?
+
 ## Journal
 
 Write a few lines per step: what you learned, what confused you, what broke and how you fixed it.
@@ -270,3 +420,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 - 2) The API is only one way data gets in, so the database still rejects a bad slug if a script, a SQL prompt, or a bug skips that check.
 - 3) Deleting an organization deletes that person's membership in it and leaves the person, because they may belong to other organizations.
 - 4) Each test writes inside a transaction that is rolled back, so its rows disappear and the next test still starts from empty tables.
+
+### Step 1.3
+
+-
