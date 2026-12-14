@@ -64,23 +64,23 @@ make exercises
 5. Run `make exercises`, then `make check`.
 6. Commit, push, open a pull request, and paste the link to me for review.
 
-<details>
-<summary>Hint 1: the client</summary>
+Hint 1: the client
 
 `from redis.asyncio import Redis`, then `Redis.from_url(str(settings.redis_url))`. Look at how the database engine is created and closed in the same function.
-</details>
 
-<details>
-<summary>Hint 2: the check</summary>
+
+
+Hint 2: the check
 
 A check is a function with no arguments that returns something awaitable and raises on failure. `redis.ping()` raises when Redis is unreachable. Look at how the `"database"` entry wraps `ping_database(engine)` in a lambda.
-</details>
 
-<details>
-<summary>Hint 3: closing</summary>
+
+
+Hint 3: closing
 
 The async client has an `aclose()` method.
-</details>
+
+
 
 ### Check-in questions
 
@@ -127,6 +127,7 @@ Read it as: "there is a column called `email`, it holds text (`str`) of at most 
 The database remembers which migrations it has already applied (in a table called `alembic_version`), so `make migrate` only runs the new ones. The tool doing this is Alembic.
 
 Two rules every team follows:
+
 1. **Never edit a migration that has already been merged.** Other databases have already run it. Write a new migration instead.
 2. **Always read a generated migration before committing it.** Alembic guesses the change by comparing models with the database; it is usually right, but not always (it cannot tell a renamed column from a deleted one plus a new one, for example).
 
@@ -180,6 +181,7 @@ We want to show admins when each person last signed in. That needs a new column 
 Do the steps in order and run the command each one gives you.
 
 **Step 1: create a branch**
+
 ```bash
 git checkout main
 git pull
@@ -200,6 +202,7 @@ from sqlalchemy import CheckConstraint, DateTime, String, UniqueConstraint
 ```
 
 Then, inside the `User` class, below the `oidc_subject` line, add one line for the new column. Look at how the other columns are written. Yours needs:
+
 - the name `last_login_at`
 - the Python type `datetime | None`. The `| None` means "it can be empty".
 - the column type `DateTime(timezone=True)`. Always store times with their time zone: a time without a zone is ambiguous.
@@ -207,12 +210,15 @@ Then, inside the `User` class, below the `oidc_subject` line, add one line for t
 Save the file. If you run `make test` now, the drift test fails: the model has a column the database doesn't. That's expected, and it's exactly the mistake that test exists to catch.
 
 **Step 3: generate the migration**
+
 ```bash
 make migration name="add last login to users"
 ```
+
 A new file appears in `backend/migrations/versions/`. **Open it and read it.** In `upgrade()` you should find one `op.add_column(...)` for `last_login_at`, and in `downgrade()` one `op.drop_column(...)`. If you see anything else, stop and ask.
 
 **Step 4: apply it and test**
+
 ```bash
 make migrate
 make exercises        # 4 passed
@@ -220,6 +226,7 @@ make check            # all green
 ```
 
 **Step 5: check that undo works**
+
 ```bash
 make downgrade        # removes the column from your local database
 make migrate          # adds it back
@@ -227,17 +234,17 @@ make migrate          # adds it back
 
 **Step 6: commit, push, pull request.** Include the model change and the new migration file in the same commit: they belong together. Then send me the link.
 
-<details>
-<summary>Hint: the model line</summary>
+Hint: the model line
 
 It has the same shape as the `email` line, with a different name, type and column type: `name: Mapped[python type] = mapped_column(column type)`.
-</details>
 
-<details>
-<summary>Hint: "Target database is not up to date"</summary>
+
+
+Hint: "Target database is not up to date"
 
 Run `make migrate` first, then `make migration ...` again. Alembic only creates a new migration when your database already has all the previous ones.
-</details>
+
+
 
 ### Check-in questions
 
@@ -254,9 +261,12 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 - 1) the /healthz only checks my own process not the database, if it checked the database it would fail.
 - 2) each request would be slow and would pay the cost and with a lot of connections it would overload redis
-- 3) it says failed instead of showing the ports or the secrets 
+- 3) it says failed instead of showing the ports or the secrets
 - 4) for build speed, if nothing changed it just uses the build from last time
 
 ### Step 1.2
 
--
+- 1) Production already has real data, so a migration changes the tables and keeps the rows, while dropping and recreating them would delete everything.
+- 2) The API is only one way data gets in, so the database still rejects a bad slug if a script, a SQL prompt, or a bug skips that check.
+- 3) Deleting an organization deletes that person's membership in it and leaves the person, because they may belong to other organizations.
+- 4) Each test writes inside a transaction that is rolled back, so its rows disappear and the next test still starts from empty tables.
