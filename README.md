@@ -14,6 +14,7 @@ You need [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral
 
 ```bash
 make up          # start Postgres, Redis and the API in Docker
+make migrate     # create the database tables
 curl localhost:8000/readyz
 make test        # run the backend tests (needs `make up` first)
 make help        # list every command
@@ -25,7 +26,7 @@ The API's interactive docs are at http://localhost:8000/docs.
 
 | Path | What lives there |
 | --- | --- |
-| `backend/` | FastAPI service: `app/` code, `tests/` tests |
+| `backend/` | FastAPI service: `app/` code, `migrations/` database changes, `tests/` tests |
 | `docs/architecture.md` | System design summary |
 | `docs/adr/` | Architecture decision records |
 | `docs/learning/` | Learning guide and journal per phase, with exercises |
