@@ -1,4 +1,6 @@
-from sqlalchemy import CheckConstraint, String, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, UUIDPrimaryKey
@@ -20,3 +22,4 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     name: Mapped[str] = mapped_column(String(200))
     oidc_issuer: Mapped[str] = mapped_column(String(255))
     oidc_subject: Mapped[str] = mapped_column(String(255))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
