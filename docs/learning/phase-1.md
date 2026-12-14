@@ -97,7 +97,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.1
 
-- 1) because we have not connected the database yet, we just have it sitting there with no scerets or credentials connected.
-- 2) the cash would renew everytime, since it will be pinged on eevry request
-- 3) honestly no clue
-- 3) for the ci check i think
+- 1) the /healthz only checks my own process not the database, if it checked the database it would fail.
+- 2) each request would be slow and would pay the cost and with a lot of connections it would overload redis
+- 3) it says failed instead of showing the ports or the secrets 
+- 4) for build speed, if nothing changed it just uses the build from last time
