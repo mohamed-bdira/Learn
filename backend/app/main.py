@@ -28,7 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.redis = Redis.from_url(str(settings.redis_url))
 
         yield
-
+        # Shutdown: close them so connections are not left hanging.
         await app.state.db_engine.dispose()
         await app.state.redis.aclose()
 
