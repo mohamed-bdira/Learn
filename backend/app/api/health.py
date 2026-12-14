@@ -30,9 +30,10 @@ def get_readiness_checks(request: Request) -> dict[str, ReadinessCheck]:
     app.dependency_overrides.
     """
     engine = request.app.state.db_engine
+    redis = request.app.state.redis
     return {
         "database": lambda: ping_database(engine),
-        # EXERCISE 1 (docs/learning/phase-1.md): add a "redis" check here.
+        "redis": lambda: redis.ping(),
     }
 
 

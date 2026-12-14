@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from redis.asyncio import Redis
 
 from app.api import health
 from app.core.config import Settings, get_settings
@@ -24,10 +25,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Startup: open shared resources once per process.
         app.state.db_engine = create_engine(settings)
-        # EXERCISE 1: create the Redis client here, store it on app.state.
+        app.state.redis = Redis.from_url(str(settings.redis_url))
+
         yield
         # Shutdown: close them so connections are not left hanging.
         await app.state.db_engine.dispose()
+        await app.state.redis.aclose()
 
     app = FastAPI(
         title="Learn API",
