@@ -17,7 +17,7 @@ variable "region" {
     condition     = contains(["us-central1", "us-east1", "us-west1"], var.region)
     error_message = "The region must be us-central1, us-east1 or us-west1: the free tier's regions."
   }
-  
+
 }
 
 variable "monthly_budget" {
