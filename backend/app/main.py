@@ -9,12 +9,25 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.api import health
+from app.api import health, me, members
+from app.auth.tokens import JwksCache, TokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.database import create_engine
+
+logger = logging.getLogger(__name__)
+
+
+def create_token_verifier(settings: Settings, http: httpx.AsyncClient) -> TokenVerifier | None:
+    if not (settings.oidc_issuer and settings.oidc_audience and settings.oidc_jwks_url):
+        logger.warning("Sign-in is not configured: requests that need it will get 401")
+        return None
+    keys = JwksCache(str(settings.oidc_jwks_url), http)
+    return TokenVerifier(settings.oidc_issuer, settings.oidc_audience, keys)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -25,12 +38,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Startup: open shared resources once per process.
         app.state.db_engine = create_engine(settings)
+        app.state.session_factory = async_sessionmaker(app.state.db_engine, expire_on_commit=False)
         app.state.redis = Redis.from_url(str(settings.redis_url))
+        app.state.http = httpx.AsyncClient(timeout=5.0)
+        app.state.token_verifier = create_token_verifier(settings, app.state.http)
 
         yield
         # Shutdown: close them so connections are not left hanging.
         await app.state.db_engine.dispose()
         await app.state.redis.aclose()
+        await app.state.http.aclose()
 
     app = FastAPI(
         title="Learn API",
@@ -42,4 +59,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if settings.environment == "production" else "/openapi.json",
     )
     app.include_router(health.router)
+    app.include_router(me.router, prefix="/api")
+    app.include_router(members.router, prefix="/api")
     return app

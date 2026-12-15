@@ -9,7 +9,7 @@ app immediately instead of failing later on a real request.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import PostgresDsn, RedisDsn
+from pydantic import HttpUrl, PostgresDsn, RedisDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +24,12 @@ class Settings(BaseSettings):
 
     # How long a readiness check may take before it counts as failed.
     readiness_timeout_seconds: float = 2.0
+
+    # Sign-in (step 1.4). The API accepts only tokens signed by this provider, made
+    # for this API. Left empty, every request that needs sign-in is refused.
+    oidc_issuer: str | None = None  # who issues the tokens, e.g. https://accounts.google.com
+    oidc_audience: str | None = None  # who the tokens are for: our client id at the provider
+    oidc_jwks_url: HttpUrl | None = None  # where the provider publishes its public keys
 
 
 @lru_cache

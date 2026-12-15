@@ -4,9 +4,12 @@ import subprocess
 from collections.abc import AsyncIterator, Iterator
 
 import asyncpg
+import httpx
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 # Tests always use their own database, learn_test, and rebuild it on every run, so
@@ -17,9 +20,12 @@ os.environ["DATABASE_URL"] = os.environ.get(
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("ENVIRONMENT", "test")
 
+from app.api.deps import get_session, get_token_verifier
+from app.auth.tokens import JwksCache, TokenVerifier
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.main import create_app
+from tests.tokens import AUDIENCE, ISSUER, FakeProvider
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -108,3 +114,45 @@ async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         finally:
             await session.close()
             await transaction.rollback()
+
+
+@pytest.fixture(scope="session")
+def provider() -> FakeProvider:
+    """The fake sign-in provider that tests make tokens with."""
+    return FakeProvider()
+
+
+@pytest.fixture
+def token_verifier(provider: FakeProvider) -> TokenVerifier:
+    """A verifier that trusts the fake provider. Its key download never leaves the
+    process: MockTransport answers it with the provider's public keys."""
+    http = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=provider.jwks()))
+    )
+    return TokenVerifier(ISSUER, AUDIENCE, JwksCache("https://sign-in.test/jwks", http))
+
+
+@pytest.fixture
+def api_app(settings: Settings, db_session: AsyncSession, token_verifier: TokenVerifier) -> FastAPI:
+    """The app the api client talks to. It shares the test's database transaction,
+    so what the API writes is rolled back too, and the test can look at it."""
+    app = create_app(settings)
+
+    async def test_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+        # A request may switch the transaction to app_user and a tenant. Switch
+        # back, so the test itself continues as the table owner.
+        await db_session.execute(text("RESET ROLE"))
+        await db_session.execute(text("SELECT set_config('app.tenant_id', '', true)"))
+
+    app.dependency_overrides[get_session] = test_session
+    app.dependency_overrides[get_token_verifier] = lambda: token_verifier
+    return app
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def api(api_app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    """An HTTP client that calls the API in-process, without a real server."""
+    transport = httpx.ASGITransport(app=api_app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
