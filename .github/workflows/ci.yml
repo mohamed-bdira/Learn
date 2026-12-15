@@ -62,6 +62,40 @@ jobs:
       - name: Test
         run: uv run pytest --cov=app --cov-report=term-missing
 
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout does not
+      # support yet, so we check out with plain git. github.sha is the commit
+      # being tested (for a pull request, the result of merging it into main).
+      - name: Check out (SHA-256 repository)
+        working-directory: .
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch --quiet --depth=1 origin "${{ github.sha }}"
+          git checkout --quiet FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
   docker:
     runs-on: ubuntu-latest
     steps:

@@ -1,5 +1,5 @@
 # Common tasks. Run `make help` to list them.
-.PHONY: help up down logs api test exercises lint format typecheck check migrate migration downgrade db-shell token
+.PHONY: help up down logs api web web-install test exercises lint format typecheck check check-backend check-web migrate migration downgrade db-shell token
 
 # Local defaults, matching docker-compose.yml. Variables already set in your shell win.
 DATABASE_URL ?= postgresql://learn:learn@localhost:5432/learn
@@ -21,11 +21,18 @@ logs:  ## Follow the API's logs
 api:  ## Run the API on your machine with auto-reload (needs `make up` for Postgres and Redis)
 	cd backend && uv run uvicorn --factory app.main:create_app --reload
 
+web-install:  ## Install the frontend's packages (after cloning, or when package-lock.json changes)
+	cd frontend && npm ci
+
+web:  ## Run the frontend on your machine with auto-reload, at http://localhost:3000
+	cd frontend && npm run dev
+
 test:  ## Run the backend tests
 	cd backend && uv run pytest
 
-exercises:  ## Run the learning exercises' tests
+exercises:  ## Run the learning exercises' tests (backend and frontend)
 	cd backend && uv run pytest --run-exercises tests/exercises
+	cd frontend && npm run exercises
 
 migrate:  ## Apply all database migrations to your local database
 	cd backend && uv run alembic upgrade head
@@ -52,4 +59,9 @@ format:  ## Fix formatting and import order
 typecheck:  ## Check types
 	cd backend && uv run mypy app tests
 
-check: lint typecheck test  ## Everything CI runs
+check-backend: lint typecheck test  ## The backend's checks
+
+check-web:  ## The frontend's checks: lint, types, tests, build
+	cd frontend && npm run lint && npm run typecheck && npm test && npm run build
+
+check: check-backend check-web  ## Everything CI runs
