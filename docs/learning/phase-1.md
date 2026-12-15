@@ -274,11 +274,12 @@ Think of a hotel key card: it opens only your own room, whichever door you try. 
 1. **A restricted role.** The migration creates a database role called `app_user`. The policies apply to it. The table owner (who runs migrations) is not restricted, like a hotel manager's master key.
 2. **Saying which tenant we act for.** Before running a request's queries, the API calls `set_tenant()` in `backend/app/db/tenancy.py`. It runs two commands:
    ```sql
-      SET LOCAL ROLE app_user;                              -- use the restricted key card
-      SELECT set_config('app.tenant_id', '<acme id>', true); -- the card is for Acme's rooms
+       SET LOCAL ROLE app_user;                              -- use the restricted key card
+       SELECT set_config('app.tenant_id', '<acme id>', true); -- the card is for Acme's rooms
    ```
-
-      `LOCAL` and the `true` mean: only for this transaction. When the request ends, both are forgotten, so the next request on the same connection can't inherit Acme's card by accident.
+   ```
+   `LOCAL` and the `true` mean: only for this transaction. When the request ends, both are forgotten, so the next request on the same connection can't inherit Acme's card by accident.
+   ```
 3. **The policies** (in `backend/migrations/versions/20261214_0003_row_level_security.py`):
    - On `tenants`: a tenant sees only its own row.
    - On `memberships`: a tenant sees, changes and deletes only its own rows (`USING`), and cannot create a row for another tenant (`WITH CHECK`).
@@ -580,22 +581,22 @@ Otherwise, do nothing.
 
 1. Create a branch:
    ```bash
-    git checkout main
-    git pull
-    git checkout -b feature/record-last-login
+     git checkout main
+     git pull
+     git checkout -b feature/record-last-login
    ```
 2. See the exercise's tests fail (3 fail, 1 passes already):
    ```bash
-    make exercises
+     make exercises
    ```
 3. Write your code in `record_login` (delete the two TODO lines: the comment and `return`). Save with **Ctrl+S**.
 4. Run `make exercises` until it's all green, then `make check`.
 5. Write your answers to the check-in questions in the journal (Step 1.4, at the bottom of this file).
 6. Commit, push, open a pull request, and send me the link:
    ```bash
-    git add backend/ docs/
-    git commit -m "Exercise 4: record when a user signs in"
-    git push -u origin feature/record-last-login
+     git add backend/ docs/
+     git commit -m "Exercise 4: record when a user signs in"
+     git push -u origin feature/record-last-login
    ```
 
 **Hint 1 (read only if stuck): the shape.** It's one `if` with two conditions joined by `or`, and one line inside it:
@@ -619,7 +620,7 @@ if <first condition> or <second condition>:
 
 ## Step 1.5: the website, with a real Google sign-in
 
-This step adds the website (the **frontend**) in `frontend/`. At the end, you click "Sign in with Google", choose your account, and the page says **Signed in as <your name>**. That sentence comes from **our API**, which checked your Google token with the code from step 1.4.
+This step adds the website (the **frontend**) in `frontend/`. At the end, you click "Sign in with Google", choose your account, and the page says **Signed in as** . That sentence comes from **our API**, which checked your Google token with the code from step 1.4.
 
 This step has more setup than coding. Do it in order, and don't skip any steps.
 
@@ -742,7 +743,7 @@ cd ~/Learn
 cp .env.example backend/.env
 ```
 
-Open `backend/.env` in Cursor. At the bottom, remove the `# ` at the start of the three `OIDC_` lines, and put your **Client ID** after `OIDC_AUDIENCE=`:
+Open `backend/.env` in Cursor. At the bottom, remove the `#`  at the start of the three `OIDC_` lines, and put your **Client ID** after `OIDC_AUDIENCE=`:
 
 ```
 OIDC_ISSUER=https://accounts.google.com
@@ -781,13 +782,10 @@ Now look at what happened:
 2. **The cookie:** press **F12** in the browser, open the **Application** tab, then **Cookies** > `http://localhost:3000`. There's one cookie, `session`. Its value is unreadable, and **HttpOnly** is ticked.
 3. **Your user row**, in **Terminal 3**:
    ```bash
-   make db-shell
+    make db-shell
    ```
-   ```sql
-   SELECT email, name, last_login_at FROM users;
-   \q
-   ```
-   That's you, created by step 1.4 on your first sign-in. `last_login_at` is filled in by **your Exercise 4 code**.
+
+    That's you, created by step 1.4 on your first sign-in. `last_login_at` is filled in by **your Exercise 4 code**.
 4. Click **Sign out**: the cookie disappears from the Application tab.
 5. **When the API is down:** sign in again, stop the API in Terminal 1 (**Ctrl+C**), and reload the page. It says "Something went wrong." That's not a very helpful message, and it's what you'll fix in Exercise 5. Start the API again with `make api`.
 
@@ -813,14 +811,14 @@ This is **TypeScript**, not Python, but the idea is the same as Exercise 4: a fe
 
 1. Create a branch:
    ```bash
-   git checkout main
-   git pull
-   git checkout -b feature/error-messages
+    git checkout main
+    git pull
+    git checkout -b feature/error-messages
    ```
 2. See the tests fail:
    ```bash
-   cd frontend
-   npm run exercises
+    cd frontend
+    npm run exercises
    ```
 3. In `describeProblem`, replace the two TODO lines (`void status;` and `return MESSAGES.unknown;`) with your code. Save with **Ctrl+S**.
 4. Run `npm run exercises` until it's all green. Then go back with `cd ..` and run `make check`.
@@ -828,12 +826,12 @@ This is **TypeScript**, not Python, but the idea is the same as Exercise 4: a fe
 6. Write your answers to the check-in questions in the journal (Step 1.5).
 7. Commit, push, open a pull request, and send me the link:
    ```bash
-   git add frontend/ docs/
-   git commit -m "Exercise 5: helpful error messages"
-   git push -u origin feature/error-messages
+    git add frontend/ docs/
+    git commit -m "Exercise 5: helpful error messages"
+    git push -u origin feature/error-messages
    ```
 
-**Hint 1 (read only if stuck): TypeScript's `if`.** It looks like this. Note the brackets `( )` around the condition, the braces `{ }` around the body, three `=` signs for "equals", and `;` at the end of the line:
+**Hint 1 (read only if stuck): TypeScript's** `if`**.** It looks like this. Note the brackets `( )` around the condition, the braces `{ }` around the body, three `=` signs for "equals", and `;` at the end of the line:
 
 ```typescript
 if (status === 401) {
@@ -1057,7 +1055,7 @@ Wait a minute, then open `budget-guard` in the console, then the **Logs** tab. Y
 
 ### Exercise 6: only free-tier regions
 
-`region` decides where things are built. Cloud Storage's free tier only covers three US regions: `us-central1`, `us-east1` and `us-west1`. Right now, nothing stops someone from typing `europe-west1`, or `us-centrall1` with a typo.
+`region` decides where things are built. Cloud Storage's free tier only covers three US regions: `us-central1`, `us-east1` and `us-west1`. Right now, nothing stops sommake migrateeone from typing `europe-west1`, or `us-centrall1` with a typo.
 
 Your job is to add a **validation** rule to the `region` variable in `infra/foundation/variables.tf`, so OpenTofu refuses any other value before it touches Google.
 
@@ -1067,26 +1065,27 @@ There's already an example in the same file: look at `monthly_budget`. Its `vali
 
 1. Create a branch:
    ```bash
-   git checkout main
-   git pull
-   git checkout -b feature/region-validation
+    git checkout main
+    git pull
+    git checkout -b feature/region-validation
    ```
 2. See the exercise's tests fail:
    ```bash
-   cd infra/foundation
-   tofu init -backend=false
-   tofu test -test-directory=exercises
+    cd infra/foundation
+    tofu init -backend=false
+    tofu test -test-directory=exercises
    ```
-   The 3 allowed regions pass; `europe-west1` fails because nothing refuses it yet.
+
+    The 3 allowed regions pass; `europe-west1` fails because nothing refuses it yet.
 3. In `variables.tf`, replace the two `# TODO(exercise 6)` comment lines with a `validation` block. Save with **Ctrl+S**.
 4. Run `tofu test -test-directory=exercises` again until it's all green. Then run `tofu fmt` (it fixes spacing), go back with `cd ~/Learn`, and run `make check`.
 5. Run `make infra-plan`: it should still say **No changes**, because the region you use is allowed.
 6. Write your answers to the check-in questions in the journal (Step 1.6).
 7. Commit, push, open a pull request, and send me the link:
    ```bash
-   git add infra/ docs/
-   git commit -m "Exercise 6: only free-tier regions"
-   git push -u origin feature/region-validation
+    git add infra/ docs/
+    git commit -m "Exercise 6: only free-tier regions"
+    git push -u origin feature/region-validation
    ```
 
 **Hint 1 (read only if stuck): the shape.** Copy the shape of the `monthly_budget` validation:
