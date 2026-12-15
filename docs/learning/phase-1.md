@@ -1161,4 +1161,8 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.6
 
--
+1. Files can be reviewed, repeated, and looked up later in git; a click in the console happens once and leaves no record of what changed or why.
+2. `tofu plan` lists what it would create, change, or delete, and changes nothing. You read it first so you can catch a deletion before `tofu apply` does it for real.
+3. A file only on your laptop can be lost, and two people can end up with different copies. The bucket keeps one shared copy, and old versions stay so a bad state can be undone.
+4. An email only tells you spending is high. The guard is what actually stops new charges.
+5. The guard unlinks billing, so every paid service in the project stops. To start it again, open Billing in the console and link the project to your billing account.
