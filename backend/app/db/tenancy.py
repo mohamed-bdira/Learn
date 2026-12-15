@@ -25,3 +25,17 @@ async def set_tenant(session: AsyncSession, tenant_id: uuid.UUID) -> None:
         text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
         {"tenant_id": str(tenant_id)},
     )
+
+
+async def act_as_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Make the rest of the current transaction read only what user_id may see
+    across tenants: their own memberships and those tenants (migration 0005).
+
+    Used by GET /api/me only. No tenant is set, so every tenant table's
+    tenant_isolation policy still shows nothing.
+    """
+    await session.execute(text(f"SET LOCAL ROLE {APP_ROLE}"))
+    await session.execute(
+        text("SELECT set_config('app.user_id', :user_id, true)"),
+        {"user_id": str(user_id)},
+    )

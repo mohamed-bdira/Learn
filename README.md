@@ -6,7 +6,7 @@ It is a learning project built to the standard of a real product, running entire
 
 ## Status
 
-Phase 1 (foundation) in progress. See [docs/progress.md](docs/progress.md).
+Phase 1 (foundation) done; Phase 2 (ingestion) in progress. See [docs/progress.md](docs/progress.md).
 
 ## Quick start
 
