@@ -1,5 +1,5 @@
 # Common tasks. Run `make help` to list them.
-.PHONY: help up down logs api test exercises lint format typecheck check migrate migration downgrade db-shell
+.PHONY: help up down logs api test exercises lint format typecheck check migrate migration downgrade db-shell token
 
 # Local defaults, matching docker-compose.yml. Variables already set in your shell win.
 DATABASE_URL ?= postgresql://learn:learn@localhost:5432/learn
@@ -36,6 +36,9 @@ migration:  ## Create a migration from model changes: make migration name="add l
 
 downgrade:  ## Undo the most recent migration on your local database
 	cd backend && uv run alembic downgrade -1
+
+token:  ## Print a test sign-in token and what is inside it (step 1.4)
+	@cd backend && uv run python -m tests.tokens
 
 db-shell:  ## Open a SQL prompt on your local database (\q to quit)
 	docker compose exec postgres psql -U learn -d learn

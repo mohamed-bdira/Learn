@@ -9,12 +9,16 @@ def make_tenant(slug: str = "acme", name: str = "Acme Ltd") -> Tenant:
     return Tenant(name=name, slug=slug)
 
 
-def make_user(email: str | None = None, name: str = "Ana Silva") -> User:
+def make_user(
+    email: str | None = None,
+    name: str = "Ana Silva",
+    issuer: str = "https://accounts.google.com",
+) -> User:
     unique = uuid.uuid4().hex[:8]
     return User(
         email=email or f"user-{unique}@example.com",
         name=name,
-        oidc_issuer="https://accounts.google.com",
+        oidc_issuer=issuer,
         oidc_subject=f"subject-{unique}",
     )
 

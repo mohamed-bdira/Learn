@@ -409,6 +409,211 @@ git push -u origin test/break-row-level-security
 3. Why are the role and tenant set with `LOCAL` (only for the current transaction)?
 4. Why doesn't the `users` table have a tenant policy?
 
+## Step 1.4: sign-in and roles
+
+This step answers two questions on every request: **who are you?** (sign-in) and **what may you do here?** (roles). Take it slowly: read one part, then look at the file it points to.
+
+### The big picture: three players
+
+1. **The sign-in provider** (Google, for example). It checks the person's password and two-factor code. We never see or store passwords: that is the provider's job, and it does it better than we could.
+2. **The frontend** (step 1.5). It sends the person to Google, and Google sends them back with a **token**.
+3. **Our API** (this step). Every request from the frontend carries that token. The API checks it, then decides what the person may do.
+
+```
+person -> Google: "I'm Ana, here's my password"
+Google -> frontend: "here is a signed token saying this is Ana"
+frontend -> API: GET /api/me   with header   Authorization: Bearer <token>
+API: checks the token, finds Ana's account, answers
+```
+
+This standard way of doing it is called **OpenID Connect** (OIDC). Because it is a standard, our API works with any provider that follows it.
+
+### Concepts
+
+**1. A token is like a passport.** A passport says who you are, who issued it (a government), and until when it is valid. A border officer doesn't call your government: they check the passport's security features and trust it. Our API does the same with tokens: it checks them itself, on every request, without calling Google.
+
+**2. What a token (JWT) looks like.** A JWT ("JSON Web Token", say "jot") is three pieces of text joined by dots:
+
+```
+header.payload.signature
+```
+
+- **header**: which key and algorithm signed it.
+- **payload**: the facts, called **claims**: who issued it (`iss`), who it is for (`aud`), the person's id (`sub`), their email, and when it expires (`exp`).
+- **signature**: the proof that the provider wrote it, and that nobody changed a single letter since.
+
+**Important:** the header and payload are **not secret**. They are only encoded (base64), not encrypted. Anyone holding a token can read it. So we never put secrets in tokens, and we never trust one just because it's readable. You'll see this yourself in *Try it*.
+
+**3. The signature: a wax seal.** The provider has two keys that belong together:
+
+- a **private key**, which only the provider has: it *makes* the seal;
+- a **public key**, which anyone can download: it *checks* the seal.
+
+The provider publishes its public keys at a URL (the **JWKS**, "JSON Web Key Set"). Our API downloads them and checks each token's seal. Someone who changes the payload (say, swaps in another email) breaks the seal. Someone who makes their own token can't make Google's seal, because they don't have Google's private key.
+
+**4. A valid seal is not enough.** A real Google token can still be the wrong token. We also check the claims:
+
+| Claim | Question | Why |
+| --- | --- | --- |
+| `iss` (issuer) | Was it issued by *our* provider? | Don't trust passports from a country we don't know. |
+| `aud` (audience) | Was it made *for our app*? | A token Google made for another website must not open ours. |
+| `exp` (expires) | Is it still valid? | A stolen token stops working soon (about an hour). |
+| `sub` (subject) | Who is it? | The provider's permanent id for the person. |
+
+**5. Never let the token choose how it's checked.** The header says which algorithm was used. Attackers write `"alg": "none"` (meaning "no seal, trust me"), or pick a different algorithm to trick the checker. So our API accepts **one** algorithm, RS256, whatever the token claims. That's `ALLOWED_ALGORITHMS` in `backend/app/auth/tokens.py`.
+
+**6. Three different "no" answers.**
+
+| Code | Meaning | Example |
+| --- | --- | --- |
+| **401** Unauthorized | We don't know who you are. | No token, a forged one, an expired one. |
+| **403** Forbidden | We know you, but you may not do this. | A viewer tries to remove a member. |
+| **404** Not Found | You are not a member of this tenant. | Carol (Globex) asks for Acme's members. |
+
+Why 404 and not 403 for Carol? A 403 would tell her "Acme exists, you just can't see it". 404 tells her nothing.
+
+**7. Roles.** Each membership has a role: **viewer** < **editor** < **admin**. Each role can do everything the roles below it can. Each endpoint says the lowest role it needs:
+
+```python
+access: TenantAccess = Depends(require_role(Role.ADMIN))
+```
+
+You can read that line as: "before running this endpoint, make sure the caller is at least admin of this tenant".
+
+**8. The first sign-in creates the account.** The first time Ana's token arrives, we create her user ("just-in-time provisioning"). Afterwards we find her by issuer + subject, **never by email**: email addresses can be given to someone else, subjects never are. Two safety rules:
+
+- The provider must have **verified** the email.
+- If another sign-in already uses that email, we refuse. Linking them automatically would let a stranger take over Ana's account.
+
+### How a request flows through the code
+
+FastAPI **dependencies** are small functions that run before an endpoint. An endpoint lists what it needs, and FastAPI runs the chain. For `DELETE /api/tenants/{tenant_id}/members/{user_id}`:
+
+1. `get_identity` (`backend/app/api/deps.py`) reads the `Authorization` header and asks `TokenVerifier.verify()` (`backend/app/auth/tokens.py`) to check the token. If anything is wrong: **401**.
+2. `get_current_user` finds or creates the user (`backend/app/auth/users.py`). If refused: **403**.
+3. `get_tenant_access` calls `set_tenant()` from step 1.3, so row-level security now protects the rest of the request, then loads the caller's membership. If there's none: **404**.
+4. `require_role(Role.ADMIN)` compares the roles. If the role is too low: **403**.
+5. Only now does the endpoint `remove_member` (`backend/app/api/members.py`) run.
+
+All of it happens in one database transaction (`get_session`). If anything fails, nothing is saved.
+
+**Settings.** The API trusts the provider named by three settings: `OIDC_ISSUER`, `OIDC_AUDIENCE` and `OIDC_JWKS_URL` (see `.env.example`). We set them in step 1.5. Until then, every request that needs sign-in gets 401. That's failing closed again, like step 1.3.
+
+### The tests
+
+We can't sign in to Google in a test. So `backend/tests/tokens.py` has a **fake provider**: it creates its own key pair and makes real, signed tokens. The tests tell the API to trust that fake provider.
+
+- `tests/test_sign_in.py`: one valid token is accepted. Then each way to cheat is refused: no token, garbage, another key, a changed payload, `alg: none`, an expired token, a token for another app, from another issuer, an unverified email, someone else's email.
+- `tests/test_roles.py`: Acme has Ana (admin) and Bob (viewer); Globex has Carol (admin). Bob can list members but not remove them; Ana can remove Bob but not herself; Carol can't even see that Acme exists.
+- `tests/test_signing_keys.py`: keys are downloaded once, not on every request, and fetched again when the provider changes its key.
+
+### Try it
+
+**1. Look inside a token.** In the WSL terminal, in `~/Learn`:
+
+```bash
+git checkout main
+git pull
+make token
+```
+
+You'll see a long token, then its header and payload, readable by anyone. Find `iss`, `aud`, `sub` and `exp`. (`exp` is a number of seconds since 1 January 1970: computers count time that way.)
+
+**2. Knock on the API's door.** Start the stack and the API:
+
+```bash
+make up
+make migrate
+make api
+```
+
+Open a **second** terminal (the first one is busy running the API), go to `~/Learn`, and try:
+
+```bash
+curl -i http://localhost:8000/api/me
+```
+
+`401 Unauthorized`, and a header `www-authenticate: Bearer`: the API is saying "show me a token".
+
+Now send the token from `make token`. Copy the long line and paste it instead of `PASTE_HERE`:
+
+```bash
+curl -i -H "Authorization: Bearer PASTE_HERE" http://localhost:8000/api/me
+```
+
+Still **401**. The token is real and well-formed, but our API doesn't trust the fake provider's key. That's exactly what should happen: making a token is easy for anyone, and only a token sealed by the provider we trust gets in. In the first terminal, the API's log says why: `Sign-in is not configured`.
+
+Stop the API with **Ctrl+C**.
+
+**3. Run the tests**, and read `tests/test_sign_in.py` from top to bottom. Each test is short, and its name says what it proves.
+
+```bash
+make test
+```
+
+### Exercise 4: remember when a user signs in
+
+In step 1.2 you added the `last_login_at` column. Now you'll fill it in.
+
+The catch: with tokens, "signing in" happens on **every** request, because each request carries the token. Writing the time to the database on every request would turn every read into a write. So we update it **at most every 15 minutes**.
+
+Your job is to write the body of one small function, `record_login`, in `backend/app/auth/users.py`:
+
+```python
+def record_login(user: User, now: datetime) -> None:
+    ...
+    # TODO(exercise 4): replace this line with your code.
+    return
+```
+
+The rule, in plain words. Set `user.last_login_at` to `now` when **either**:
+
+- the user has never signed in: `user.last_login_at` is `None`, **or**
+- the last recorded sign-in is 15 minutes old or older: `now - user.last_login_at` is greater than or equal to `LOGIN_UPDATE_INTERVAL`.
+
+Otherwise, do nothing.
+
+**Steps:**
+
+1. Create a branch:
+   ```bash
+   git checkout main
+   git pull
+   git checkout -b feature/record-last-login
+   ```
+2. See the exercise's tests fail (3 fail, 1 passes already):
+   ```bash
+   make exercises
+   ```
+3. Write your code in `record_login` (delete the two TODO lines: the comment and `return`). Save with **Ctrl+S**.
+4. Run `make exercises` until it's all green, then `make check`.
+5. Write your answers to the check-in questions in the journal (Step 1.4, at the bottom of this file).
+6. Commit, push, open a pull request, and send me the link:
+   ```bash
+   git add backend/ docs/
+   git commit -m "Exercise 4: record when a user signs in"
+   git push -u origin feature/record-last-login
+   ```
+
+**Hint 1 (read only if stuck): the shape.** It's one `if` with two conditions joined by `or`, and one line inside it:
+
+```python
+if <first condition> or <second condition>:
+    user.last_login_at = now
+```
+
+**Hint 2 (read only if stuck): the conditions.** In Python, "is nothing" is written `x is None`. Subtracting two dates gives a duration, so `now - user.last_login_at` is a duration, and you can compare it with `>=` to `LOGIN_UPDATE_INTERVAL`, which is also a duration (15 minutes).
+
+**Hint 3 (read only if stuck): why the order matters.** Python checks the left side of `or` first, and stops as soon as it's true. If `last_login_at` is `None`, the right side is never run. That's good, because `now - None` would crash. So put the `is None` check **first**.
+
+### Check-in questions
+
+1. A JWT's payload can be read by anyone. Why is it still safe to trust what it says?
+2. Why do we check `aud` (audience), when the token's seal is valid and it really comes from Google?
+3. Why do we find users by issuer + subject, and not by email?
+4. Carol (Globex) asks for Acme's members. Why does she get 404 and not 403?
+5. Removing Bob from Acme works straight away, even though his token is still valid for up to an hour. Why? (Hint: where does the API read his role from?)
+
 ## Journal
 
 Write a few lines per step: what you learned, what confused you, what broke and how you fixed it.
@@ -452,3 +657,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
     3. Connections are reused between requests. LOCAL means the role and tenant are forgotten when the transaction ends, so the next request can't inherit the previous customer's tenant.
 
     4. `users` has no tenant_id: one person can belong to several tenants. Tenant links live in `memberships`, which is protected. Which users you can see will be checked in the API (step 1.4).
+
+### Step 1.4
+
+-
