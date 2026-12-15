@@ -109,10 +109,10 @@ jobs:
           git remote add origin "https://github.com/${{ github.repository }}"
           git fetch --quiet --depth=1 origin "${{ github.sha }}"
           git checkout --quiet FETCH_HEAD
-      - uses: hashicorp/setup-terraform@v3
+      - uses: opentofu/setup-opentofu@v2
         with:
-          terraform_version: "~1.17"
-          terraform_wrapper: false
+          tofu_version: "1.13.11"
+          tofu_wrapper: false
       - uses: astral-sh/setup-uv@v5
       - name: Check, validate and test (no Google account needed)
         run: make infra-test

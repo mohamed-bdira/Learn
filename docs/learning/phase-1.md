@@ -853,15 +853,17 @@ if (status === 401) {
 4. Where is the client secret stored, and why must it never be in the repository?
 5. After an hour, the page asks you to sign in again. Why?
 
-## Step 1.6: the cloud, described as code (Terraform)
+## Step 1.6: the cloud, described as code (OpenTofu)
 
 Until now, everything ran on your computer. This step prepares **Google Cloud**, where the product will run in Phase 4. Before anything runs there, we set up its **foundation**:
 
-- a safe place for Terraform's memory (the "state"),
+- a safe place for OpenTofu's memory (the "state"),
 - the Google services we'll need, switched on,
 - **protection against costs**: a budget, emails, and a guard that switches billing off.
 
-You won't click around the Google Cloud console to create things. You'll write what you want in files, and a tool called **Terraform** makes it happen.
+You won't click around the Google Cloud console to create things. You'll write what you want in files, and a tool called **OpenTofu** makes it happen.
+
+**OpenTofu and Terraform.** The best-known tool for this is **Terraform**, by HashiCorp. In 2023 HashiCorp changed Terraform's licence, and the community created **OpenTofu**: an open-source copy, run by the Linux Foundation. Both read the **same files**, in the same language (often called "the Terraform language" or HCL), and work the same way. We use OpenTofu: it's fully open source, and in December 2026 HashiCorp's own systems were broken into, which made us prefer a tool built and published elsewhere. What you learn here applies to Terraform word for word: you'd type `terraform plan` instead of `tofu plan`. You'll still see the word `terraform` in our files (`terraform { ... }`, `terraform.tfvars`): that's the language's name, kept by OpenTofu so both tools read the same files.
 
 ### Concepts
 
@@ -871,7 +873,7 @@ You won't click around the Google Cloud console to create things. You'll write w
 - the same files can build the setup again in a new project (staging, production);
 - `git log` shows who changed what, and why.
 
-**2. Terraform is declarative.** You don't write steps ("create a bucket, then..."). You describe the **result** you want, and Terraform works out the steps. This is a bucket, from `infra/bootstrap/main.tf`:
+**2. OpenTofu is declarative.** You don't write steps ("create a bucket, then..."). You describe the **result** you want, and OpenTofu works out the steps. This is a bucket, from `infra/bootstrap/main.tf`:
 
 ```hcl
 resource "google_storage_bucket" "state" {
@@ -881,28 +883,28 @@ resource "google_storage_bucket" "state" {
 }
 ```
 
-Read it as: "there should be a storage bucket, which Terraform calls `state`, with this name and location". If it doesn't exist, Terraform creates it. If it exists but differs, Terraform changes it. If it already matches, Terraform does nothing.
+Read it as: "there should be a storage bucket, which OpenTofu calls `state`, with this name and location". If it doesn't exist, OpenTofu creates it. If it exists but differs, OpenTofu changes it. If it already matches, OpenTofu does nothing.
 
 The words you'll meet:
 
 | Word | Meaning | Example |
 | --- | --- | --- |
 | **provider** | A plugin that talks to one platform | `google` |
-| **resource** | Something Terraform creates and manages | a bucket, a topic, a function |
-| **data** | Something Terraform only reads | the project's number |
+| **resource** | Something OpenTofu creates and manages | a bucket, a topic, a function |
+| **data** | Something OpenTofu only reads | the project's number |
 | **variable** | An input you give | `project_id`, `region` |
-| **output** | A value Terraform prints at the end | the state bucket's name |
+| **output** | A value OpenTofu prints at the end | the state bucket's name |
 
 **3. Plan, then apply.** Two commands do the work:
 
-- `terraform plan`: "what **would** you change?" It shows each resource with `+` (create), `~` (change) or `-` (delete), and **changes nothing**.
-- `terraform apply`: shows the plan again, waits for you to type `yes`, and only then makes the changes.
+- `tofu plan`: "what **would** you change?" It shows each resource with `+` (create), `~` (change) or `-` (delete), and **changes nothing**.
+- `tofu apply`: shows the plan again, waits for you to type `yes`, and only then makes the changes.
 
 Always read the plan, especially any `-` lines: in the cloud, deleting a database deletes its data.
 
-**4. The state: Terraform's memory.** After creating something, Terraform writes down what it created in a **state** file. Next time, it compares three things: your files (what you want), the state (what it made), and the cloud (what exists now).
+**4. The state: OpenTofu's memory.** After creating something, OpenTofu writes down what it created in a **state** file. Next time, it compares three things: your files (what you want), the state (what it made), and the cloud (what exists now).
 
-On one laptop, that file can get lost, or two people end up with different copies. So we keep it in a Cloud Storage bucket, with old versions kept so a mistake can be undone. But Terraform needs the bucket before it can store its state there: a chicken-and-egg problem. That's why there are two folders:
+On one laptop, that file can get lost, or two people end up with different copies. So we keep it in a Cloud Storage bucket, with old versions kept so a mistake can be undone. But OpenTofu needs the bucket before it can store its state there: a chicken-and-egg problem. That's why there are two folders:
 
 - `infra/bootstrap/` creates **only** the state bucket, and keeps its own state on your machine. You run it **once**.
 - `infra/foundation/` holds everything else, with its state in that bucket.
@@ -922,7 +924,7 @@ Google's billing data arrives a few hours late, so spending could pass 1 by a fe
 | File | What it describes |
 | --- | --- |
 | `bootstrap/main.tf` | The state bucket (run once) |
-| `foundation/versions.tf` | Terraform and provider versions, where the state lives, labels on everything |
+| `foundation/versions.tf` | OpenTofu and provider versions (exact versions), where the state lives, labels on everything |
 | `foundation/variables.tf` | The inputs: project, billing account, region, budget |
 | `foundation/apis.tf` | The Google services we switch on |
 | `foundation/budget.tf` | The budget and its Pub/Sub topic |
@@ -939,18 +941,22 @@ Google's billing data arrives a few hours late, so spending could pass 1 by a fe
    - **Billing account ID**: on the Billing page, it looks like `012345-6789AB-CDEF01`.
    - **Project ID**: click the project list at the top. It's in the **ID** column, often with numbers added, like `learn-481207`. It's not always the same as the name.
 
-### Setup, part 2: install Terraform and the Google Cloud CLI
+### Setup, part 2: install OpenTofu and the Google Cloud CLI
 
-In the **WSL terminal**, install **Terraform**:
+In the **WSL terminal**, install **OpenTofu** with its official installer. It checks the download's signature before installing:
 
 ```bash
-wget -O - https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
-echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
-sudo apt update && sudo apt install -y terraform
-terraform version
+cd ~
+curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh
+chmod +x install-opentofu.sh
+./install-opentofu.sh --install-method deb
+rm install-opentofu.sh
+tofu version
 ```
 
-Then the **Google Cloud CLI** (`gcloud`), so Terraform can act as you:
+`tofu version` should print `OpenTofu v1.` and some numbers.
+
+Then the **Google Cloud CLI** (`gcloud`), so OpenTofu can act as you:
 
 ```bash
 curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
@@ -963,7 +969,7 @@ If `apt update` complains that a repository "does not have a Release file", send
 
 ### Setup, part 3: sign in and fill in your settings
 
-Sign in twice: once for `gcloud` itself, once for programs like Terraform ("application default credentials"):
+Sign in twice: once for `gcloud` itself, once for programs like OpenTofu ("application default credentials"):
 
 ```bash
 gcloud auth login
@@ -990,7 +996,7 @@ Open `infra/terraform.tfvars` in Cursor and fill in your **project ID** and **bi
 make infra-bootstrap
 ```
 
-Terraform shows its plan: `+ create` for the bucket and for switching on Cloud Storage. Read it, type `yes`, and press Enter. At the end, it prints `state_bucket = "..."`.
+OpenTofu shows its plan: `+ create` for the bucket and for switching on Cloud Storage. Read it, type `yes`, and press Enter. At the end, it prints `state_bucket = "..."`.
 
 **2. Connect the foundation to that bucket:**
 
@@ -1041,7 +1047,7 @@ Wait a minute, then open `budget-guard` in the console, then the **Logs** tab. Y
 
 `region` decides where things are built. Cloud Storage's free tier only covers three US regions: `us-central1`, `us-east1` and `us-west1`. Right now, nothing stops someone from typing `europe-west1`, or `us-centrall1` with a typo.
 
-Your job is to add a **validation** rule to the `region` variable in `infra/foundation/variables.tf`, so Terraform refuses any other value before it touches Google.
+Your job is to add a **validation** rule to the `region` variable in `infra/foundation/variables.tf`, so OpenTofu refuses any other value before it touches Google.
 
 There's already an example in the same file: look at `monthly_budget`. Its `validation` block has a `condition` (true means the value is accepted) and an `error_message` (shown when it's false).
 
@@ -1056,12 +1062,12 @@ There's already an example in the same file: look at `monthly_budget`. Its `vali
 2. See the exercise's tests fail:
    ```bash
    cd infra/foundation
-   terraform init -backend=false
-   terraform test -test-directory=exercises
+   tofu init -backend=false
+   tofu test -test-directory=exercises
    ```
    The 3 allowed regions pass; `europe-west1` fails because nothing refuses it yet.
 3. In `variables.tf`, replace the two `# TODO(exercise 6)` comment lines with a `validation` block. Save with **Ctrl+S**.
-4. Run `terraform test -test-directory=exercises` again until it's all green. Then run `terraform fmt` (it fixes spacing), go back with `cd ~/Learn`, and run `make check`.
+4. Run `tofu test -test-directory=exercises` again until it's all green. Then run `tofu fmt` (it fixes spacing), go back with `cd ~/Learn`, and run `make check`.
 5. Run `make infra-plan`: it should still say **No changes**, because the region you use is allowed.
 6. Write your answers to the check-in questions in the journal (Step 1.6).
 7. Commit, push, open a pull request, and send me the link:
@@ -1080,15 +1086,15 @@ There's already an example in the same file: look at `monthly_budget`. Its `vali
   }
 ```
 
-**Hint 2 (read only if stuck): the condition.** Terraform has a function `contains(list, value)`, which is true when the value is in the list. A list is written with square brackets: `["a", "b", "c"]`. The value is `var.region`.
+**Hint 2 (read only if stuck): the condition.** OpenTofu has a function `contains(list, value)`, which is true when the value is in the list. A list is written with square brackets: `["a", "b", "c"]`. The value is `var.region`.
 
 **Hint 3 (read only if stuck): the error message.** It's shown to whoever typed the wrong region, so tell them how to fix it: name the three regions that are allowed.
 
 ### Check-in questions
 
 1. Why describe the cloud setup in files instead of clicking in the console?
-2. What does `terraform plan` do, and why read it before `terraform apply`?
-3. Why is Terraform's state kept in a bucket, and not only on your laptop? Why is the bucket versioned?
+2. What does `tofu plan` do, and why read it before `tofu apply`?
+3. Why is OpenTofu's state kept in a bucket, and not only on your laptop? Why is the bucket versioned?
 4. The budget already sends emails. Why do we also need the budget guard?
 5. What happens to the project when the guard acts? How would you get it running again?
 

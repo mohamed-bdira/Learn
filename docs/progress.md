@@ -11,7 +11,7 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 | 1.3 | Row-level security for tenant isolation | Done |
 | 1.4 | Sign-in with OpenID Connect, JWT checks, roles | Done |
 | 1.5 | Next.js frontend skeleton with sign-in | Done |
-| 1.6 | Terraform base: state, APIs, budget and budget guard | In review |
+| 1.6 | Infrastructure as code (OpenTofu): state, APIs, budget and budget guard | In review |
 
 ## Exercises
 
@@ -22,7 +22,7 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 | 3. Break row-level security on purpose | Done |
 | 4. Record when a user signs in | Done |
 | 5. Helpful error messages on the website | Done |
-| 6. Only free-tier regions in Terraform | Open |
+| 6. Only free-tier regions in OpenTofu | Open |
 
 ## Log
 

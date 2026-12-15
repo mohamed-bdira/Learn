@@ -61,7 +61,7 @@ resource "google_storage_bucket" "function_source" {
 
 resource "google_storage_bucket_object" "budget_guard" {
   # The file's hash in its name: a code change uploads a new object, which
-  # makes Terraform redeploy the function.
+  # makes OpenTofu redeploy the function.
   name   = "budget_guard-${data.archive_file.budget_guard.output_md5}.zip"
   bucket = google_storage_bucket.function_source.name
   source = data.archive_file.budget_guard.output_path

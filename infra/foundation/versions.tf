@@ -4,16 +4,16 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = "~> 8.12"
+      version = "8.12.0" # exact: upgrades come as reviewed pull requests
     }
     archive = {
       source  = "hashicorp/archive"
-      version = "~> 2.8"
+      version = "2.8.1"
     }
   }
 
   # The state lives in the bucket made by infra/bootstrap. Its name is given at
-  # `terraform init -backend-config=bucket=<name>` (make infra-init does it).
+  # `tofu init -backend-config=bucket=<name>` (make infra-init does it).
   backend "gcs" {
     prefix = "foundation"
   }
@@ -32,6 +32,6 @@ provider "google" {
   # see in the bill what belongs to this project.
   default_labels = {
     app        = "learn"
-    managed_by = "terraform"
+    managed_by = "opentofu"
   }
 }

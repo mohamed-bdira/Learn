@@ -1,9 +1,12 @@
-# Bootstrap: the bucket that stores Terraform's state for everything else.
+# Bootstrap: the bucket that stores OpenTofu's state for everything else.
 #
-# Terraform remembers what it created in a "state" file. Kept on one laptop,
+# OpenTofu remembers what it created in a "state" file. Kept on one laptop,
 # that file gets lost or out of date; kept in a cloud bucket, everyone (and CI)
-# shares the same one. But the bucket must exist before Terraform can use it, so
+# shares the same one. But the bucket must exist before OpenTofu can use it, so
 # this small configuration creates it, keeping its own state locally, once.
+#
+# The file format is the Terraform language (HCL): OpenTofu and Terraform read it
+# the same way, which is why the block below is still called "terraform".
 #
 # Run it once: make infra-bootstrap (see docs/learning/phase-1.md, step 1.6).
 
@@ -12,7 +15,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = "~> 8.12"
+      version = "8.12.0" # exact: upgrades come as reviewed pull requests
     }
   }
 }
