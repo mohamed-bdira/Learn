@@ -76,8 +76,9 @@ async def find_duplicate(
 
     Exercise 7: docs/learning/phase-2.md, step 2.1.
     """
-    # TODO(exercise 7): look for a document in tenant_id whose sha256 is the one given.
-    return None
+    return await session.scalar(
+        select(Document).where(Document.tenant_id == tenant_id, Document.sha256 == sha256)
+    )
 
 
 async def _get_document(

@@ -53,7 +53,7 @@ They only apply when the API says who is asking, with `act_as_user()` in `backen
 
 **3. The row and the bytes live apart.** A database is great at small facts you search and filter (names, dates, statuses), and bad at storing 20 MB files: backups get huge, and every query gets slower. So, like almost every real product:
 
-- the **`documents` table** holds the facts: name, type, size, fingerprint, status, who uploaded it, and `storage_key`, the place where its bytes are;
+- the `documents` **table** holds the facts: name, type, size, fingerprint, status, who uploaded it, and `storage_key`, the place where its bytes are;
 - **file storage** holds the bytes.
 
 On your computer, file storage is a folder: `backend/data/files/`. In production (Phase 4) it will be **object storage**, a cloud service made for files. The code only knows an **interface**, `FileStore` (`backend/app/storage/base.py`): three methods, `put`, `get` and `delete`. `LocalFileStore` is the folder version. Production gets a second class with the same three methods, and nothing else in the code changes. (In Python, that kind of interface is called a `Protocol`: any class with those methods counts.)
@@ -183,24 +183,25 @@ The endpoint already calls your function and answers 409 when it finds something
 
 1. Create a branch:
    ```bash
-   git checkout main
-   git pull
-   git checkout -b feature/duplicate-uploads
+    git checkout main
+    git pull
+    git checkout -b feature/duplicate-uploads
    ```
 2. See the exercise's tests fail (in `test_exercise_7_duplicates.py`, 2 fail and 2 pass already):
    ```bash
-   make exercises
+    make exercises
    ```
-   The failures end with the same `UniqueViolationError` you saw in Terminal 1.
+
+    The failures end with the same `UniqueViolationError` you saw in Terminal 1.
 3. In `find_duplicate`, replace the two TODO lines (the comment and `return None`) with your code. Save with **Ctrl+S**.
 4. Run `make exercises` until it's all green, then `make check`.
 5. Try it on the website: upload the same PDF twice. You should see **This file is already in the workspace.**
 6. Write your answers to the check-in questions in the journal (Step 2.1, at the bottom of this file).
 7. Commit, push, open a pull request, and send me the link:
    ```bash
-   git add backend/ docs/
-   git commit -m "Exercise 7: refuse duplicate uploads"
-   git push -u origin feature/duplicate-uploads
+    git add backend/ docs/
+    git commit -m "Exercise 7: refuse duplicate uploads"
+    git push -u origin feature/duplicate-uploads
    ```
 
 **Hint 1 (read only if stuck): copy from below.** Look at `_get_document`, right under your function. It finds one document by two conditions, with `session.scalar(select(...).where(..., ...))`. Yours is almost the same: you `return` the result instead of checking it, and the two conditions are different.
@@ -223,4 +224,12 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 2.1
 
--
+- 1. We don't trust the file's name or the type the browser sends, because the sender chooses them. The first bytes show what the file really is.
+
+  2. The path is built only from ids, so a filename like ../../etc/passwd can't write outside the storage folder, and two files with the same name can't overwrite each other.
+
+  3. If storing the bytes fails, the error rolls the row back, so we never keep a row that points at a file that was never saved.
+
+  4. The API check answers 409 with the existing document's id. The unique constraint still blocks the duplicate when two uploads of the same file pass that check at the same moment.
+
+  5. The step 1.3 policies only show the one tenant in the URL. "Which workspaces am I in?" has to look across tenants, so those policies would return nothing.
