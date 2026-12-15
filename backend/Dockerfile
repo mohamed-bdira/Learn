@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build stage: install dependencies with uv ----
-FROM python:3.12-slim AS build
+FROM python:3.15-slim AS build
 RUN pip install --no-cache-dir "uv>=0.5,<1"
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv
 WORKDIR /app
@@ -13,7 +13,7 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 
 # ---- Runtime stage: only what the app needs to run ----
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
 # Run as an unprivileged user, never as root.
 RUN useradd --create-home --uid 10001 appuser \
