@@ -617,6 +617,242 @@ if <first condition> or <second condition>:
 4. Carol (Globex) asks for Acme's members. Why does she get 404 and not 403?
 5. Removing Bob from Acme works straight away, even though his token is still valid for up to an hour. Why? (Hint: where does the API read his role from?)
 
+## Step 1.5: the website, with a real Google sign-in
+
+This step adds the website (the **frontend**) in `frontend/`. At the end, you click "Sign in with Google", choose your account, and the page says **Signed in as <your name>**. That sentence comes from **our API**, which checked your Google token with the code from step 1.4.
+
+This step has more setup than coding. Do it in order, and don't skip any steps.
+
+### The big picture: the sign-in dance
+
+There are four players now: you (the browser), our website (Next.js), Google, and our API.
+
+```
+1. You click "Sign in with Google"          browser  -> website  /auth/login
+2. The website sends you to Google          website  -> browser  "go to accounts.google.com"
+3. You choose your account at Google        browser  -> Google
+4. Google sends you back with a code        Google   -> browser  "go to /auth/callback?code=..."
+5. The website trades the code for tokens   website  -> Google   (directly, server to server)
+6. The website keeps the token in a cookie  website  -> browser  (encrypted: you can't read it)
+7. Each page asks the API who you are       website  -> API      Authorization: Bearer <token>
+```
+
+Steps 1 to 6 happen once. Step 7 happens on every page.
+
+Why a **code** first, and the token only in step 5? The code travels through your browser's address bar, where it could leak (browser history, extensions). On its own it's worthless: only our website's server can trade it for tokens, because it needs our **client secret**, which only the server knows.
+
+### Concepts
+
+**1. Next.js runs code in two places.** Some of our TypeScript runs on the **server** (the `next` process in your terminal), and some can run in the **browser**. Everything in this step runs on the server:
+
+- `src/app/page.tsx` is a **server component**: the server builds the HTML and sends it, ready-made.
+- `src/app/auth/*/route.ts` are **route handlers**: small server endpoints, like FastAPI endpoints.
+
+The files that hold secrets start with `import "server-only"`. If a browser component ever imports one, the build fails, so a secret can't end up in the browser by mistake.
+
+**2. Where the token lives: in a cookie the browser can't read.** A **cookie** is a small value the browser stores and sends back to the website on every request. Ours has these settings (in `src/lib/auth/session.ts`):
+
+| Setting | Meaning | Protects against |
+| --- | --- | --- |
+| `httpOnly` | The page's JavaScript can't read it | A malicious script stealing the token |
+| `sameSite: "lax"` | Not sent when another website starts the request | Other websites acting as you |
+| `secure` | Only sent over HTTPS (in production) | Someone listening on public Wi-Fi |
+| encrypted | The value is scrambled with `AUTH_SECRET` | You (or anyone) reading or changing it |
+
+This pattern is called **backend for frontend**: the token stays on our server side, and the browser only holds a sealed envelope it can't open.
+
+**3. No CORS needed.** You may have heard of CORS errors. CORS is a browser rule about which websites may call an API *from the browser*. Our browser never calls the API: only our website's server does (step 7). So there's nothing to configure.
+
+**4. Three random values protect the dance.** In `src/app/auth/login/route.ts`, before sending you to Google, we create three random values and keep them in a short-lived cookie:
+
+- **state**: Google sends it back unchanged in step 4. If it doesn't match ours, someone else started this sign-in, so we refuse.
+- **nonce**: Google puts it inside the token. If it doesn't match, the token wasn't made for this sign-in.
+- **PKCE** (say "pixie"): we send only a fingerprint (hash) of a secret value. Trading the code in step 5 needs the original value, so a stolen code is useless.
+
+You don't need to remember the details. The idea is: **every step checks that it belongs to the same sign-in.** The library `openid-client` does these checks for us in `src/app/auth/callback/route.ts`.
+
+**5. The session lasts one hour.** Google's token expires after about an hour, and our cookie expires at the same time. Then the page shows "Sign in with Google" again. Real products renew tokens silently; we'll keep it simple for now.
+
+### Setup, part 1: install Node.js
+
+Node.js runs JavaScript and TypeScript outside the browser. We use version 24 (the number is in the `.nvmrc` file). In the **WSL terminal**:
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+```
+
+**Close the terminal and open a new one** (so it finds the new `nvm` command), then:
+
+```bash
+cd ~/Learn
+nvm install
+node --version
+```
+
+`nvm install` reads `.nvmrc` and installs Node 24. `node --version` should print `v24.` and some numbers.
+
+Then install the website's packages:
+
+```bash
+git checkout main
+git pull
+make web-install
+```
+
+### Setup, part 2: create a Google sign-in client
+
+Google needs to know our website before it will sign people in to it. It's free and needs no credit card. Google sometimes renames these menus: if something looks different, look for the closest name, or ask me.
+
+1. Go to **https://console.cloud.google.com** and sign in with your Google account.
+2. At the top, click the project list, then **New project**. Name it `learn`, click **Create**, and make sure it is selected at the top.
+3. In the search bar, type **Google Auth Platform** and open it. Click **Get started**:
+   - App name: `Learn`; user support email: your email. **Next**.
+   - Audience: **External**. **Next**.
+   - Contact email: your email. **Next**, tick the agreement, **Create**.
+4. In the left menu, click **Audience**. Under **Test users**, click **Add users** and add **your own Gmail address**. While the app is in "Testing", only these people can sign in.
+5. In the left menu, click **Clients**, then **Create client**:
+   - Application type: **Web application**
+   - Name: `Learn local`
+   - Under **Authorized redirect URIs**, click **Add URI** and enter exactly: `http://localhost:3000/auth/callback`
+   - Click **Create**.
+6. A window shows your **Client ID** and **Client secret**. Keep it open for the next part.
+
+The **client secret** is a password. Never commit it, never paste it in a chat (including to me), never put it in a screenshot. It only goes in the `.env` files below, which git ignores.
+
+### Setup, part 3: the settings files
+
+**The website's settings.** In the WSL terminal:
+
+```bash
+cd ~/Learn/frontend
+cp .env.example .env.local
+openssl rand -base64 32
+```
+
+The last command prints a random string. Open `frontend/.env.local` in Cursor and fill in:
+
+- `AUTH_SECRET=` the random string you just printed
+- `OIDC_CLIENT_ID=` your Client ID (it ends with `.apps.googleusercontent.com`)
+- `OIDC_CLIENT_SECRET=` your Client secret
+
+**The API's settings.** The API must trust Google's tokens made for your Client ID:
+
+```bash
+cd ~/Learn
+cp .env.example backend/.env
+```
+
+Open `backend/.env` in Cursor. At the bottom, remove the `# ` at the start of the three `OIDC_` lines, and put your **Client ID** after `OIDC_AUDIENCE=`:
+
+```
+OIDC_ISSUER=https://accounts.google.com
+OIDC_AUDIENCE=your-client-id.apps.googleusercontent.com
+OIDC_JWKS_URL=https://www.googleapis.com/oauth2/v3/certs
+```
+
+Save both files. Check that git ignores them: `git status` must **not** list `.env.local` or `backend/.env`.
+
+### Try it
+
+You need **three terminals** this time, all in `~/Learn`. In Cursor, the **+** in the terminal panel opens a new one.
+
+**Terminal 1**, the database, then the API:
+
+```bash
+docker compose up -d postgres redis
+docker compose stop api
+make migrate
+make api
+```
+
+**Terminal 2**, the website:
+
+```bash
+make web
+```
+
+Wait for `Ready`.
+
+**In your browser on Windows**, open **http://localhost:3000**. Click **Sign in with Google**, choose your account, and you should see **Signed in as** your name. 🎉
+
+Now look at what happened:
+
+1. **Terminal 1** (API) shows `GET /api/me HTTP/1.1" 200 OK`: the website asked the API who you are, with your Google token.
+2. **The cookie:** press **F12** in the browser, open the **Application** tab, then **Cookies** > `http://localhost:3000`. There's one cookie, `session`. Its value is unreadable, and **HttpOnly** is ticked.
+3. **Your user row**, in **Terminal 3**:
+   ```bash
+   make db-shell
+   ```
+   ```sql
+   SELECT email, name, last_login_at FROM users;
+   \q
+   ```
+   That's you, created by step 1.4 on your first sign-in. `last_login_at` is filled in by **your Exercise 4 code**.
+4. Click **Sign out**: the cookie disappears from the Application tab.
+5. **When the API is down:** sign in again, stop the API in Terminal 1 (**Ctrl+C**), and reload the page. It says "Something went wrong." That's not a very helpful message, and it's what you'll fix in Exercise 5. Start the API again with `make api`.
+
+When you're done, stop the website and the API with **Ctrl+C** in their terminals.
+
+If something fails, the reason is usually in **Terminal 2** (the website's log). The most common causes are a typo in `.env.local`, or a redirect URI that isn't exactly `http://localhost:3000/auth/callback`. Send me the error, never the secrets.
+
+### Exercise 5: helpful error messages
+
+When the API call fails, the page shows `describeProblem(status)`, from `frontend/src/lib/problems.ts`. Right now it always says "Something went wrong.". Your job is to choose the right message for each status code.
+
+This is **TypeScript**, not Python, but the idea is the same as Exercise 4: a few `if`s. The messages are already written, in `MESSAGES`. You only choose which one to return:
+
+| Status | Return |
+| --- | --- |
+| 401 | `MESSAGES.expired` |
+| 403 | `MESSAGES.forbidden` |
+| 404 | `MESSAGES.notFound` |
+| 0 (the API didn't answer at all), or 500 to 599 | `MESSAGES.unavailable` |
+| anything else | `MESSAGES.unknown` |
+
+**Steps:**
+
+1. Create a branch:
+   ```bash
+   git checkout main
+   git pull
+   git checkout -b feature/error-messages
+   ```
+2. See the tests fail:
+   ```bash
+   cd frontend
+   npm run exercises
+   ```
+3. In `describeProblem`, replace the two TODO lines (`void status;` and `return MESSAGES.unknown;`) with your code. Save with **Ctrl+S**.
+4. Run `npm run exercises` until it's all green. Then go back with `cd ..` and run `make check`.
+5. Try it in the browser: sign in, stop the API, and reload. You should now see your "unavailable" message.
+6. Write your answers to the check-in questions in the journal (Step 1.5).
+7. Commit, push, open a pull request, and send me the link:
+   ```bash
+   git add frontend/ docs/
+   git commit -m "Exercise 5: helpful error messages"
+   git push -u origin feature/error-messages
+   ```
+
+**Hint 1 (read only if stuck): TypeScript's `if`.** It looks like this. Note the brackets `( )` around the condition, the braces `{ }` around the body, three `=` signs for "equals", and `;` at the end of the line:
+
+```typescript
+if (status === 401) {
+  return MESSAGES.expired;
+}
+```
+
+**Hint 2 (read only if stuck): "or" and "and".** TypeScript writes "or" as `||` and "and" as `&&`. "Between 500 and 599" is `status >= 500 && status <= 599`. Put brackets around it when you combine it with an `||`.
+
+**Hint 3 (read only if stuck): the last line.** After all your `if`s, the function still needs to return something for every other status. That's the last line: `return MESSAGES.unknown;`.
+
+### Check-in questions
+
+1. In the sign-in dance, why does Google send back a **code**, and not the token directly?
+2. Why do we keep the token in an `httpOnly` cookie, and not somewhere the page's JavaScript can read?
+3. Why does our project not need any CORS settings?
+4. Where is the client secret stored, and why must it never be in the repository?
+5. After an hour, the page asks you to sign in again. Why?
+
 ## Journal
 
 Write a few lines per step: what you learned, what confused you, what broke and how you fixed it.
@@ -657,3 +893,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 - 3) the subject is the id for a person
 - 4) either she doesn't have the needed permisions to check or they are just not a member, we use 404 because it's more secure, 403 says that they exist but you can't see it so it leaks info
 - 5) because the api reads his role from the database?
+
+### Step 1.5
+
+-
