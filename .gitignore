@@ -21,6 +21,9 @@ node_modules/
 .terraform/
 *.tfstate
 *.tfstate.*
+*.tfvars
+!*.tfvars.example
+infra/**/.build/
 
 # Editors and OS
 .idea/

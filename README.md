@@ -30,12 +30,13 @@ The website: `make web-install` once, fill in `frontend/.env.local` from `fronte
 | --- | --- |
 | `backend/` | FastAPI service: `app/` code, `migrations/` database changes, `tests/` tests |
 | `frontend/` | Next.js website: `src/app/` pages and routes, `src/lib/` sign-in, API calls |
+| `infra/` | OpenTofu (Terraform language) for Google Cloud: `bootstrap/` state bucket, `foundation/` APIs and cost protection |
 | `docs/architecture.md` | System design summary |
 | `docs/adr/` | Architecture decision records |
 | `docs/learning/` | Learning guide and journal per phase, with exercises |
 | `docs/progress.md` | Where the project stands and what is next |
-| `.github/workflows/` | CI: lint, type check, tests and build for backend and frontend, image build |
+| `.github/workflows/` | CI: lint, type check, tests and build for backend and frontend, OpenTofu checks, image build |
 
 ## Tech stack
 
-FastAPI, PostgreSQL with pgvector, Redis, Next.js, Google Cloud Run, Terraform, GitHub Actions. AI: Gemini free tier and Ollama behind a provider interface. Full reasoning in [docs/architecture.md](docs/architecture.md).
+FastAPI, PostgreSQL with pgvector, Redis, Next.js, Google Cloud Run, OpenTofu, GitHub Actions. AI: Gemini free tier and Ollama behind a provider interface. Full reasoning in [docs/architecture.md](docs/architecture.md).

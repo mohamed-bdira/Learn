@@ -853,6 +853,262 @@ if (status === 401) {
 4. Where is the client secret stored, and why must it never be in the repository?
 5. After an hour, the page asks you to sign in again. Why?
 
+## Step 1.6: the cloud, described as code (OpenTofu)
+
+Until now, everything ran on your computer. This step prepares **Google Cloud**, where the product will run in Phase 4. Before anything runs there, we set up its **foundation**:
+
+- a safe place for OpenTofu's memory (the "state"),
+- the Google services we'll need, switched on,
+- **protection against costs**: a budget, emails, and a guard that switches billing off.
+
+You won't click around the Google Cloud console to create things. You'll write what you want in files, and a tool called **OpenTofu** makes it happen.
+
+**OpenTofu and Terraform.** The best-known tool for this is **Terraform**, by HashiCorp. In 2023 HashiCorp changed Terraform's licence, and the community created **OpenTofu**: an open-source copy, run by the Linux Foundation. Both read the **same files**, in the same language (often called "the Terraform language" or HCL), and work the same way. We use OpenTofu: it's fully open source, and in December 2026 HashiCorp's own systems were broken into, which made us prefer a tool built and published elsewhere. What you learn here applies to Terraform word for word: you'd type `terraform plan` instead of `tofu plan`. You'll still see the word `terraform` in our files (`terraform { ... }`, `terraform.tfvars`): that's the language's name, kept by OpenTofu so both tools read the same files.
+
+### Concepts
+
+**1. Infrastructure as code.** Clicking in a console works once, but nobody can review it, repeat it, or see later what was done and why. With **infrastructure as code**, the cloud setup lives in files in the repository, like the app's code:
+
+- changes go through a pull request, so they're reviewed and CI checks them;
+- the same files can build the setup again in a new project (staging, production);
+- `git log` shows who changed what, and why.
+
+**2. OpenTofu is declarative.** You don't write steps ("create a bucket, then..."). You describe the **result** you want, and OpenTofu works out the steps. This is a bucket, from `infra/bootstrap/main.tf`:
+
+```hcl
+resource "google_storage_bucket" "state" {
+  name     = "${var.project_id}-tfstate"
+  location = var.region
+  ...
+}
+```
+
+Read it as: "there should be a storage bucket, which OpenTofu calls `state`, with this name and location". If it doesn't exist, OpenTofu creates it. If it exists but differs, OpenTofu changes it. If it already matches, OpenTofu does nothing.
+
+The words you'll meet:
+
+| Word | Meaning | Example |
+| --- | --- | --- |
+| **provider** | A plugin that talks to one platform | `google` |
+| **resource** | Something OpenTofu creates and manages | a bucket, a topic, a function |
+| **data** | Something OpenTofu only reads | the project's number |
+| **variable** | An input you give | `project_id`, `region` |
+| **output** | A value OpenTofu prints at the end | the state bucket's name |
+
+**3. Plan, then apply.** Two commands do the work:
+
+- `tofu plan`: "what **would** you change?" It shows each resource with `+` (create), `~` (change) or `-` (delete), and **changes nothing**.
+- `tofu apply`: shows the plan again, waits for you to type `yes`, and only then makes the changes.
+
+Always read the plan, especially any `-` lines: in the cloud, deleting a database deletes its data.
+
+**4. The state: OpenTofu's memory.** After creating something, OpenTofu writes down what it created in a **state** file. Next time, it compares three things: your files (what you want), the state (what it made), and the cloud (what exists now).
+
+On one laptop, that file can get lost, or two people end up with different copies. So we keep it in a Cloud Storage bucket, with old versions kept so a mistake can be undone. But OpenTofu needs the bucket before it can store its state there: a chicken-and-egg problem. That's why there are two folders:
+
+- `infra/bootstrap/` creates **only** the state bucket, and keeps its own state on your machine. You run it **once**.
+- `infra/foundation/` holds everything else, with its state in that bucket.
+
+**5. Protection against costs: three layers.**
+
+1. **The free trial.** New Google Cloud accounts get a free trial. While it lasts, Google **can't charge you**: when it ends, things simply stop until you choose to upgrade.
+2. **A budget** (`budget.tf`). When this project's spending reaches 50%, 90% and 100% of 1 (in your account's currency), Google emails you.
+3. **A budget guard** (`budget_guard.tf` and `infra/functions/budget_guard/main.py`). Emails don't stop anything, so the budget also sends each update to a small function. When spending goes **over** the budget, the function **unlinks the billing account** from the project. Every paid service stops, so nothing more can be charged.
+
+Google's billing data arrives a few hours late, so spending could pass 1 by a few cents before the guard acts. Small limits everywhere (the guard itself runs at most one copy) keep that tiny.
+
+**6. Least privilege again.** The guard runs as its own **service account** (an identity for a program, not a person) with **one** permission: change this project's billing link. Even if someone found a bug in it, it couldn't read data or create anything.
+
+### What's in `infra/`
+
+| File | What it describes |
+| --- | --- |
+| `bootstrap/main.tf` | The state bucket (run once) |
+| `foundation/versions.tf` | OpenTofu and provider versions (exact versions), where the state lives, labels on everything |
+| `foundation/variables.tf` | The inputs: project, billing account, region, budget |
+| `foundation/apis.tf` | The Google services we switch on |
+| `foundation/budget.tf` | The budget and its Pub/Sub topic |
+| `foundation/budget_guard.tf` | The guard function, its permissions, where its code is uploaded |
+| `foundation/tests/` | Checks that run with a **fake** Google, in CI, with no account |
+| `functions/budget_guard/` | The guard's Python code, with its own tests |
+| `terraform.tfvars.example` | Your settings, to copy |
+
+### Setup, part 1: link billing (with the free trial)
+
+1. Go to **https://console.cloud.google.com** and select the project **learn** at the top.
+2. In the search bar, type **Billing** and open it. Google offers to **start a free trial** or **link a billing account**. Choose the **free trial**. It asks for a card to check you're a real person. It won't charge it: during the trial nothing is charged, and when the trial ends nothing is charged unless you click "upgrade" yourself.
+3. Once it's done, write down two values:
+   - **Billing account ID**: on the Billing page, it looks like `012345-6789AB-CDEF01`.
+   - **Project ID**: click the project list at the top. It's in the **ID** column, often with numbers added, like `learn-481207`. It's not always the same as the name.
+
+### Setup, part 2: install OpenTofu and the Google Cloud CLI
+
+In the **WSL terminal**, install **OpenTofu** with its official installer. It checks the download's signature before installing:
+
+```bash
+cd ~
+curl --proto '=https' --tlsv1.2 -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh
+chmod +x install-opentofu.sh
+./install-opentofu.sh --install-method deb
+rm install-opentofu.sh
+tofu version
+```
+
+`tofu version` should print `OpenTofu v1.` and some numbers.
+
+Then the **Google Cloud CLI** (`gcloud`), so OpenTofu can act as you:
+
+```bash
+curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | sudo tee /etc/apt/sources.list.d/google-cloud-sdk.list
+sudo apt update && sudo apt install -y google-cloud-cli
+gcloud version
+```
+
+If `apt update` complains that a repository "does not have a Release file", send me the message: your Ubuntu may be newer than the repository supports, and there's another way to install it.
+
+### Setup, part 3: sign in and fill in your settings
+
+Sign in twice: once for `gcloud` itself, once for programs like OpenTofu ("application default credentials"):
+
+```bash
+gcloud auth login
+gcloud auth application-default login
+gcloud config set project YOUR_PROJECT_ID
+```
+
+Each login prints a link (or opens your browser). Sign in with the same Google account, then come back to the terminal.
+
+Then your settings:
+
+```bash
+cd ~/Learn
+cp infra/terraform.tfvars.example infra/terraform.tfvars
+```
+
+Open `infra/terraform.tfvars` in Cursor and fill in your **project ID** and **billing account ID**. These aren't secrets, but they're personal, so git ignores this file.
+
+### Try it: build the foundation
+
+**1. Create the state bucket** (once):
+
+```bash
+make infra-bootstrap
+```
+
+OpenTofu shows its plan: `+ create` for the bucket and for switching on Cloud Storage. Read it, type `yes`, and press Enter. At the end, it prints `state_bucket = "..."`.
+
+**2. Connect the foundation to that bucket:**
+
+```bash
+make infra-init
+```
+
+This downloads the Google **provider** (the plugin that talks to Google) and writes its fingerprints into a **lock file**: `infra/foundation/.terraform.lock.hcl` (`infra/bootstrap/` has one too). From now on, OpenTofu refuses any download whose fingerprint differs, so nobody can swap the plugin without it showing up in a pull request.
+
+Before trusting it, check that the plugin you got is the same file Google and HashiCorp officially released:
+
+```bash
+SUM=$(curl -s https://releases.hashicorp.com/terraform-provider-google/8.12.0/terraform-provider-google_8.12.0_SHA256SUMS | grep linux_amd64 | cut -d' ' -f1)
+grep -q "zh:$SUM" infra/foundation/.terraform.lock.hcl && echo "OK: same file as the official release" || echo "DIFFERENT: stop and tell me"
+```
+
+If it says **DIFFERENT**, don't continue: send me the output. You'll commit both lock files with Exercise 6.
+
+**3. Look at the plan,** without changing anything:
+
+```bash
+make infra-plan
+```
+
+Scroll through it. You'll see about 20 resources to create (`+`): the services, the topic, the budget, the two service accounts, the function... At the bottom: `Plan: N to add, 0 to change, 0 to destroy.`
+
+**4. Apply it:**
+
+```bash
+make infra-apply
+```
+
+Type `yes`. It takes a few minutes, mostly building the function. If it fails with an error about a service "not enabled" or "not been used before", wait one minute and run `make infra-apply` again: switching services on takes a moment to reach all of Google.
+
+**5. Run the plan again:**
+
+```bash
+make infra-plan
+```
+
+This time it says **No changes**. Your files, the state and the cloud all match. That's the normal, healthy state.
+
+**6. See it in the console:**
+
+- **Billing > Budgets & alerts**: "learn monthly budget".
+- **Cloud Run functions** (search for it): `budget-guard`.
+
+**7. Send the guard a pretend update.** This message says you spent 0.10 of a budget of 1:
+
+```bash
+gcloud pubsub topics publish budget-alerts --message='{"costAmount": 0.10, "budgetAmount": 1.0}'
+```
+
+Wait a minute, then open `budget-guard` in the console, then the **Logs** tab. You should see `Cost 0.1 is within budget 1.0`. The guard read the message and correctly did nothing.
+
+**Don't** send a message with `costAmount` above `budgetAmount`: the guard would really switch billing off. (If that ever happens, go to **Billing** in the console and link the project to your billing account again.)
+
+### Exercise 6: only free-tier regions
+
+`region` decides where things are built. Cloud Storage's free tier only covers three US regions: `us-central1`, `us-east1` and `us-west1`. Right now, nothing stops someone from typing `europe-west1`, or `us-centrall1` with a typo.
+
+Your job is to add a **validation** rule to the `region` variable in `infra/foundation/variables.tf`, so OpenTofu refuses any other value before it touches Google.
+
+There's already an example in the same file: look at `monthly_budget`. Its `validation` block has a `condition` (true means the value is accepted) and an `error_message` (shown when it's false).
+
+**Steps:**
+
+1. Create a branch:
+   ```bash
+   git checkout main
+   git pull
+   git checkout -b feature/region-validation
+   ```
+2. See the exercise's tests fail:
+   ```bash
+   cd infra/foundation
+   tofu init -backend=false
+   tofu test -test-directory=exercises
+   ```
+   The 3 allowed regions pass; `europe-west1` fails because nothing refuses it yet.
+3. In `variables.tf`, replace the two `# TODO(exercise 6)` comment lines with a `validation` block. Save with **Ctrl+S**.
+4. Run `tofu test -test-directory=exercises` again until it's all green. Then run `tofu fmt` (it fixes spacing), go back with `cd ~/Learn`, and run `make check`.
+5. Run `make infra-plan`: it should still say **No changes**, because the region you use is allowed.
+6. Write your answers to the check-in questions in the journal (Step 1.6).
+7. Commit, push, open a pull request, and send me the link:
+   ```bash
+   git add infra/ docs/
+   git commit -m "Exercise 6: only free-tier regions"
+   git push -u origin feature/region-validation
+   ```
+
+**Hint 1 (read only if stuck): the shape.** Copy the shape of the `monthly_budget` validation:
+
+```hcl
+  validation {
+    condition     = <true when the region is allowed>
+    error_message = "<what to tell the person>"
+  }
+```
+
+**Hint 2 (read only if stuck): the condition.** OpenTofu has a function `contains(list, value)`, which is true when the value is in the list. A list is written with square brackets: `["a", "b", "c"]`. The value is `var.region`.
+
+**Hint 3 (read only if stuck): the error message.** It's shown to whoever typed the wrong region, so tell them how to fix it: name the three regions that are allowed.
+
+### Check-in questions
+
+1. Why describe the cloud setup in files instead of clicking in the console?
+2. What does `tofu plan` do, and why read it before `tofu apply`?
+3. Why is OpenTofu's state kept in a bucket, and not only on your laptop? Why is the bucket versioned?
+4. The budget already sends emails. Why do we also need the budget guard?
+5. What happens to the project when the guard acts? How would you get it running again?
+
 ## Journal
 
 Write a few lines per step: what you learned, what confused you, what broke and how you fixed it.
@@ -901,3 +1157,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 3. the browser doesn't call the api only the website's server does
 4. the client secret is stored on the machine, if it's in the repo anybody can read it
 5. the sessions and the cookie expire at the same time and we don't renew them
+
+### Step 1.6
+
+-

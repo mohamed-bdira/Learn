@@ -1,5 +1,5 @@
 # Common tasks. Run `make help` to list them.
-.PHONY: help up down logs api web web-install test exercises lint format typecheck check check-backend check-web migrate migration downgrade db-shell token
+.PHONY: help up down logs api web web-install test exercises lint format typecheck check check-backend check-web check-infra infra-bootstrap infra-init infra-plan infra-apply infra-test migrate migration downgrade db-shell token
 
 # Local defaults, matching docker-compose.yml. Variables already set in your shell win.
 DATABASE_URL ?= postgresql://learn:learn@localhost:5432/learn
@@ -30,9 +30,10 @@ web:  ## Run the frontend on your machine with auto-reload, at http://localhost:
 test:  ## Run the backend tests
 	cd backend && uv run pytest
 
-exercises:  ## Run the learning exercises' tests (backend and frontend)
+exercises:  ## Run the learning exercises' tests (backend, frontend, infra)
 	cd backend && uv run pytest --run-exercises tests/exercises
 	cd frontend && npm run exercises
+	cd infra/foundation && tofu init -backend=false -input=false >/dev/null && tofu test -test-directory=exercises
 
 migrate:  ## Apply all database migrations to your local database
 	cd backend && uv run alembic upgrade head
@@ -64,4 +65,29 @@ check-backend: lint typecheck test  ## The backend's checks
 check-web:  ## The frontend's checks: lint, types, tests, build
 	cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 
-check: check-backend check-web  ## Everything CI runs
+check-infra: infra-test  ## The infrastructure's checks
+
+check: check-backend check-web check-infra  ## Everything CI runs
+
+# Infrastructure with OpenTofu (step 1.6). Settings come from infra/terraform.tfvars.
+TFVARS := $(CURDIR)/infra/terraform.tfvars
+
+infra-bootstrap:  ## Once: create the bucket that stores OpenTofu's state
+	@test -f $(TFVARS) || (echo "Create infra/terraform.tfvars first: see infra/terraform.tfvars.example" && exit 1)
+	cd infra/bootstrap && tofu init -input=false && tofu apply -var-file=$(TFVARS)
+
+infra-init:  ## Connect infra/foundation to the state bucket (after infra-bootstrap)
+	cd infra/foundation && tofu init -input=false -reconfigure \
+		-backend-config=bucket=$$(tofu -chdir=../bootstrap output -raw state_bucket)
+
+infra-plan:  ## Show what OpenTofu would change in Google Cloud, without changing anything
+	cd infra/foundation && tofu plan -var-file=$(TFVARS)
+
+infra-apply:  ## Make the changes (shows the plan and asks for "yes" first)
+	cd infra/foundation && tofu apply -var-file=$(TFVARS)
+
+infra-test:  ## Check the infrastructure code without touching Google Cloud
+	tofu fmt -check -recursive infra
+	cd infra/bootstrap && tofu init -backend=false -input=false >/dev/null && tofu validate
+	cd infra/foundation && tofu init -backend=false -input=false >/dev/null && tofu validate && tofu test
+	cd infra/functions/budget_guard && uv run --no-project --with pytest pytest -q -p no:cacheprovider
