@@ -22,7 +22,7 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 | 3. Break row-level security on purpose | Done |
 | 4. Record when a user signs in | Done |
 | 5. Helpful error messages on the website | Done |
-| 6. Only free-tier regions in OpenTofu | Open |
+| 6. Only free-tier regions in OpenTofu | Done |
 
 ## Log
 
