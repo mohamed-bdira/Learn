@@ -224,8 +224,12 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 2.1
 
-1. we check the file's type trusting it's name or the type the browser sends is what the sender typed in
-2. the path is built only from ids
-3. if storing the bytes fails, the error rolls the row back, so you do not keep a row that points at a file that was never saved
-4. the api checks answers 409 with the existing document, the unique constraint still blocks the duplicate when two uploads of the same file pass that check at the same moment
-5. the step 1.3 plocies only the show the one tenant in the url, whivh workspaces am i in has to look across tenants so those policies would return nothing
+- 1. We don't trust the file's name or the type the browser sends, because the sender chooses them. The first bytes show what the file really is.
+
+  2. The path is built only from ids, so a filename like ../../etc/passwd can't write outside the storage folder, and two files with the same name can't overwrite each other.
+
+  3. If storing the bytes fails, the error rolls the row back, so we never keep a row that points at a file that was never saved.
+
+  4. The API check answers 409 with the existing document's id. The unique constraint still blocks the duplicate when two uploads of the same file pass that check at the same moment.
+
+  5. The step 1.3 policies only show the one tenant in the URL. "Which workspaces am I in?" has to look across tenants, so those policies would return nothing.
