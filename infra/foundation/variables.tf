@@ -13,8 +13,11 @@ variable "region" {
   type        = string
   default     = "us-central1"
 
-  # TODO(exercise 6): only allow the regions in the free tier. See
-  # docs/learning/phase-1.md, step 1.6, Exercise 6.
+  validation {
+    condition     = contains(["us-central1", "us-east1", "us-west1"], var.region)
+    error_message = "The region must be us-central1, us-east1 or us-west1: the free tier's regions."
+  }
+  
 }
 
 variable "monthly_budget" {
