@@ -1006,11 +1006,12 @@ make infra-init
 
 This downloads the Google **provider** (the plugin that talks to Google) and writes its fingerprints into a **lock file**: `infra/foundation/.terraform.lock.hcl` (`infra/bootstrap/` has one too). From now on, OpenTofu refuses any download whose fingerprint differs, so nobody can swap the plugin without it showing up in a pull request.
 
-Before trusting it, check that the plugin you got is the same file Google and HashiCorp officially released:
+Before trusting it, check where the plugin came from. OpenTofu doesn't hand out HashiCorp's own files: it **builds the plugins itself**, from the same source code (the same git commit), and publishes them on GitHub under `opentofu/terraform-provider-google`. So we compare your lock file with OpenTofu's published fingerprints:
 
 ```bash
-SUM=$(curl -s https://releases.hashicorp.com/terraform-provider-google/8.12.0/terraform-provider-google_8.12.0_SHA256SUMS | grep linux_amd64 | cut -d' ' -f1)
-grep -q "zh:$SUM" infra/foundation/.terraform.lock.hcl && echo "OK: same file as the official release" || echo "DIFFERENT: stop and tell me"
+SUM=$(curl -sL https://github.com/opentofu/terraform-provider-google/releases/download/v8.12.0/terraform-provider-google_8.12.0_SHA256SUMS | grep linux_amd64 | cut -d' ' -f1)
+echo "Published: $SUM"
+grep -q "zh:$SUM" infra/foundation/.terraform.lock.hcl && echo "OK: same file OpenTofu published" || echo "DIFFERENT: stop and tell me"
 ```
 
 If it says **DIFFERENT**, don't continue: send me the output. You'll commit both lock files with Exercise 6.
