@@ -519,13 +519,16 @@ make token
 
 You'll see a long token, then its header and payload, readable by anyone. Find `iss`, `aud`, `sub` and `exp`. (`exp` is a number of seconds since 1 January 1970: computers count time that way.)
 
-**2. Knock on the API's door.** Start the stack and the API:
+**2. Knock on the API's door.** Start Postgres and Redis only, then run the API on your machine:
 
 ```bash
-make up
+docker compose up -d postgres redis
+docker compose stop api   # in case `make up` started the API container: it uses port 8000 too
 make migrate
 make api
 ```
+
+Why not `make up`? It also starts the API **in Docker**, on port 8000. `make api` starts a second copy on your machine, on the same port 8000, and two programs can't listen on one port: you'd get `Address already in use`.
 
 Open a **second** terminal (the first one is busy running the API), go to `~/Learn`, and try:
 
