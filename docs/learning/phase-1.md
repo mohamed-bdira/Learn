@@ -891,10 +891,10 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.5
 
-1. google sends me a code that tells me that my login worked, sending me the token would be a security vulnerability
-2. if we keep the token somewhere the page's javascript can read that means if we inspect the element we will be able to read it
-3. we are using fastapi
+1. google sends me a code that tells me that my login worked, sending me the token would be a security vulnerability and only our server can trade it for a token
+2. if we keep the token somewhere the page's javascript can read that means if we inspect the element we will be able to read it and can inject anything we want
+3. the browser doesn't call the api only the website's server does
 4. the client secret is stored on the machine, if it's in the repo anybody can read it
-5. the sessions expired
+5. the sessions and the cookie expire at the same time and we don't renew them
 
 
