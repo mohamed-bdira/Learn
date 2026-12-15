@@ -30,11 +30,12 @@ The website: `make web-install` once, fill in `frontend/.env.local` from `fronte
 | --- | --- |
 | `backend/` | FastAPI service: `app/` code, `migrations/` database changes, `tests/` tests |
 | `frontend/` | Next.js website: `src/app/` pages and routes, `src/lib/` sign-in, API calls |
+| `infra/` | Terraform for Google Cloud: `bootstrap/` state bucket, `foundation/` APIs and cost protection |
 | `docs/architecture.md` | System design summary |
 | `docs/adr/` | Architecture decision records |
 | `docs/learning/` | Learning guide and journal per phase, with exercises |
 | `docs/progress.md` | Where the project stands and what is next |
-| `.github/workflows/` | CI: lint, type check, tests and build for backend and frontend, image build |
+| `.github/workflows/` | CI: lint, type check, tests and build for backend and frontend, Terraform checks, image build |
 
 ## Tech stack
 

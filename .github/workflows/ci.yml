@@ -96,6 +96,27 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout does not
+      # support yet, so we check out with plain git. github.sha is the commit
+      # being tested (for a pull request, the result of merging it into main).
+      - name: Check out (SHA-256 repository)
+        working-directory: .
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch --quiet --depth=1 origin "${{ github.sha }}"
+          git checkout --quiet FETCH_HEAD
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+      - uses: astral-sh/setup-uv@v5
+      - name: Check, validate and test (no Google account needed)
+        run: make infra-test
+
   docker:
     runs-on: ubuntu-latest
     steps:

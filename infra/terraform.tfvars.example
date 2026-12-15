@@ -1,0 +1,11 @@
+# Copy to infra/terraform.tfvars and fill in: cp infra/terraform.tfvars.example infra/terraform.tfvars
+# Not secret, but personal: git ignores terraform.tfvars.
+
+# Google Cloud console > the project list at the top: the "ID" column.
+project_id = "learn-123456"
+
+# Google Cloud console > Billing > "Billing account ID".
+billing_account = "012345-6789AB-CDEF01"
+
+# Optional: switch billing off at this monthly cost (default 1).
+# monthly_budget = 1
