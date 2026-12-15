@@ -1,7 +1,8 @@
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
-import { apiGet, type Me } from "@/lib/api";
+import { apiGet, type Me, type Workspace } from "@/lib/api";
 import { getSession } from "@/lib/auth/session";
 import { describeProblem } from "@/lib/problems";
 
@@ -56,9 +57,12 @@ async function Account({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   return (
     <div className="flex flex-col items-start gap-3">
       {me.ok ? (
-        <p>
-          Signed in as <strong>{me.data.name}</strong> ({me.data.email})
-        </p>
+        <>
+          <p>
+            Signed in as <strong>{me.data.name}</strong> ({me.data.email})
+          </p>
+          <Workspaces workspaces={me.data.workspaces} />
+        </>
       ) : (
         <p role="alert">{describeProblem(me.status)}</p>
       )}
@@ -67,6 +71,27 @@ async function Account({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           Sign out
         </button>
       </form>
+    </div>
+  );
+}
+
+function Workspaces({ workspaces }: { workspaces: Workspace[] }) {
+  if (workspaces.length === 0) {
+    return <p>You aren&apos;t in any workspace yet. Ask a workspace admin to add you.</p>;
+  }
+  return (
+    <div>
+      <h2 className="font-semibold">Your workspaces</h2>
+      <ul className="mt-2 list-disc pl-6">
+        {workspaces.map((workspace) => (
+          <li key={workspace.id}>
+            <Link href={`/workspaces/${workspace.id}`} className="underline">
+              {workspace.name}
+            </Link>{" "}
+            <span className="text-zinc-600 dark:text-zinc-400">({workspace.role})</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

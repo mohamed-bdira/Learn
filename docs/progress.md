@@ -2,7 +2,9 @@
 
 Where the project stands, so anyone (or any tool) can pick up where it stopped.
 
-## Current phase: 1, Foundation
+## Current phase: 2, Ingestion
+
+## Phase 1: Foundation
 
 | Step | What | Status |
 | --- | --- | --- |
@@ -11,7 +13,16 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 | 1.3 | Row-level security for tenant isolation | Done |
 | 1.4 | Sign-in with OpenID Connect, JWT checks, roles | Done |
 | 1.5 | Next.js frontend skeleton with sign-in | Done |
-| 1.6 | Infrastructure as code (OpenTofu): state, APIs, budget and budget guard | In review |
+| 1.6 | Infrastructure as code (OpenTofu): state, APIs, budget and budget guard | Done (applying it to Google Cloud waits for a card) |
+
+## Phase 2: Ingestion
+
+| Step | What | Status |
+| --- | --- | --- |
+| 2.1 | Uploads: documents table, file storage, workspaces on the website | In review |
+| 2.2 | Background jobs: worker and job queue | To do |
+| 2.3 | Reading documents: PDF text and OCR | To do |
+| 2.4 | Chunks and embeddings | To do |
 
 ## Exercises
 
@@ -23,6 +34,7 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 | 4. Record when a user signs in | Done |
 | 5. Helpful error messages on the website | Done |
 | 6. Only free-tier regions in OpenTofu | Done |
+| 7. Refuse duplicate uploads | Open |
 
 ## Log
 
@@ -32,3 +44,4 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 - 2026-12-15: Exercise 3 merged. Step 1.4 built on branch `feature/sign-in-and-roles`.
 - 2026-12-15: Step 1.4 and exercise 4 merged. Step 1.5 built on branch `feature/frontend-sign-in`.
 - 2026-12-15: Step 1.5 and exercise 5 merged. Step 1.6 built on branch `feature/terraform-foundation`.
+- 2026-12-15: Step 1.6 and exercise 6 merged (Google Cloud setup postponed: no card yet). Step 2.1 built on branch `feature/document-uploads`.

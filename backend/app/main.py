@@ -14,10 +14,11 @@ from fastapi import FastAPI
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.api import health, me, members
+from app.api import documents, health, me, members
 from app.auth.tokens import JwksCache, TokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.database import create_engine
+from app.storage import LocalFileStore
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.redis = Redis.from_url(str(settings.redis_url))
         app.state.http = httpx.AsyncClient(timeout=5.0)
         app.state.token_verifier = create_token_verifier(settings, app.state.http)
+        app.state.file_store = LocalFileStore(settings.storage_dir)
 
         yield
         # Shutdown: close them so connections are not left hanging.
@@ -58,7 +60,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None if settings.environment == "production" else "/openapi.json",
     )
+    app.state.settings = settings
     app.include_router(health.router)
     app.include_router(me.router, prefix="/api")
     app.include_router(members.router, prefix="/api")
+    app.include_router(documents.router, prefix="/api")
     return app

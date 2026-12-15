@@ -26,31 +26,19 @@ services:
       timeout: 3s
       retries: 10
 
-  minio:
-    # S3-compatible storage, standing in for Cloudflare R2 locally. Not needed
-    # until Phase 2, so it only starts with `docker compose --profile storage up`.
-    # TODO(phase 2): the minio/minio image was removed from Docker Hub; choose a
-    # maintained S3-compatible image before using this service.
-    profiles: [storage]
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: learn
-      MINIO_ROOT_PASSWORD: learn-secret
-    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
-    volumes: [minio-data:/data]
-
   api:
     build: ./backend
     environment:
       DATABASE_URL: postgresql://learn:learn@postgres:5432/learn
       REDIS_URL: redis://redis:6379/0
       ENVIRONMENT: local
+      STORAGE_DIR: /data/files  # uploaded files (step 2.1), kept in the volume below
     ports: ["127.0.0.1:8000:8000"]
+    volumes: [files:/data/files]
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
 
 volumes:
   postgres-data:
-  minio-data:
+  files:

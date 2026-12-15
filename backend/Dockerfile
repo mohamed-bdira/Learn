@@ -16,7 +16,8 @@ COPY migrations ./migrations
 FROM python:3.12-slim AS runtime
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
 # Run as an unprivileged user, never as root.
-RUN useradd --create-home --uid 10001 appuser
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /data/files && chown appuser /data/files  # where uploads go (STORAGE_DIR)
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /app/app ./app

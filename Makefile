@@ -1,5 +1,5 @@
 # Common tasks. Run `make help` to list them.
-.PHONY: help up down logs api web web-install test exercises lint format typecheck check check-backend check-web check-infra infra-bootstrap infra-init infra-plan infra-apply infra-test migrate migration downgrade db-shell token
+.PHONY: help up down logs api web web-install test exercises lint format typecheck check check-backend check-web check-infra infra-bootstrap infra-init infra-plan infra-apply infra-test migrate migration downgrade db-shell token workspace
 
 # Local defaults, matching docker-compose.yml. Variables already set in your shell win.
 DATABASE_URL ?= postgresql://learn:learn@localhost:5432/learn
@@ -47,6 +47,10 @@ downgrade:  ## Undo the most recent migration on your local database
 
 token:  ## Print a test sign-in token and what is inside it (step 1.4)
 	@cd backend && uv run python -m tests.tokens
+
+workspace:  ## Create a workspace and make someone its admin: make workspace name="Acme" email=you@example.com
+	@test -n "$(name)" -a -n "$(email)" || (echo 'Usage: make workspace name="Acme Ltd" email=you@example.com' && exit 1)
+	cd backend && uv run python -m app.scripts.create_workspace --name "$(name)" --email "$(email)"
 
 db-shell:  ## Open a SQL prompt on your local database (\q to quit)
 	docker compose exec postgres psql -U learn -d learn

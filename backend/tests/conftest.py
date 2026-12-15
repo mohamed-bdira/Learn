@@ -2,6 +2,7 @@ import asyncio
 import os
 import subprocess
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import asyncpg
 import httpx
@@ -21,10 +22,12 @@ os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("ENVIRONMENT", "test")
 
 from app.api.deps import get_session, get_token_verifier
+from app.api.documents import get_file_store
 from app.auth.tokens import JwksCache, TokenVerifier
 from app.core.config import Settings
 from app.core.database import create_engine
 from app.main import create_app
+from app.storage import LocalFileStore
 from tests.tokens import AUDIENCE, ISSUER, FakeProvider
 
 
@@ -133,7 +136,18 @@ def token_verifier(provider: FakeProvider) -> TokenVerifier:
 
 
 @pytest.fixture
-def api_app(settings: Settings, db_session: AsyncSession, token_verifier: TokenVerifier) -> FastAPI:
+def file_store(tmp_path: Path) -> LocalFileStore:
+    """File storage in a fresh temporary folder for each test."""
+    return LocalFileStore(tmp_path / "files")
+
+
+@pytest.fixture
+def api_app(
+    settings: Settings,
+    db_session: AsyncSession,
+    token_verifier: TokenVerifier,
+    file_store: LocalFileStore,
+) -> FastAPI:
     """The app the api client talks to. It shares the test's database transaction,
     so what the API writes is rolled back too, and the test can look at it."""
     app = create_app(settings)
@@ -144,9 +158,11 @@ def api_app(settings: Settings, db_session: AsyncSession, token_verifier: TokenV
         # back, so the test itself continues as the table owner.
         await db_session.execute(text("RESET ROLE"))
         await db_session.execute(text("SELECT set_config('app.tenant_id', '', true)"))
+        await db_session.execute(text("SELECT set_config('app.user_id', '', true)"))
 
     app.dependency_overrides[get_session] = test_session
     app.dependency_overrides[get_token_verifier] = lambda: token_verifier
+    app.dependency_overrides[get_file_store] = lambda: file_store
     return app
 
 
