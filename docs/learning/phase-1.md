@@ -888,12 +888,16 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 
 ### Step 1.4
 
-- 1) it's not encrypted but we still trust it because of the signature that only google can provide
-- 2) we check aud to check who the token belongs to even though it's seal is valid and comes from google and to check which app a token was made for
-- 3) the subject is the id for a person
-- 4) either she doesn't have the needed permisions to check or they are just not a member, we use 404 because it's more secure, 403 says that they exist but you can't see it so it leaks info
-- 5) because the api reads his role from the database?
+1. it's not encrypted but we still trust it because of the signature that only google can provide
+2. we check aud to check who the token belongs to even though it's seal is valid and comes from google and to check which app a token was made for
+3. the subject is the id for a person
+4. either she doesn't have the needed permisions to check or they are just not a member, we use 404 because it's more secure, 403 says that they exist but you can't see it so it leaks info
+5. because the api reads his role from the database?
 
 ### Step 1.5
 
--
+1. google sends me a code that tells me that my login worked, sending me the token would be a security vulnerability and only our server can trade it for a token
+2. if we keep the token somewhere the page's javascript can read that means if we inspect the element we will be able to read it and can inject anything we want
+3. the browser doesn't call the api only the website's server does
+4. the client secret is stored on the machine, if it's in the repo anybody can read it
+5. the sessions and the cookie expire at the same time and we don't renew them

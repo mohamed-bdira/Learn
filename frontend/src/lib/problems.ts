@@ -21,7 +21,17 @@ export const MESSAGES = {
  * - anything else: unknown
  */
 export function describeProblem(status: number): string {
-  // TODO(exercise 5): replace these two lines with your code.
-  void status;
+  if (status === 401) {
+    return MESSAGES.expired;
+  }
+  if (status === 403) {
+    return MESSAGES.forbidden;
+  }
+  if (status === 404) {
+    return MESSAGES.notFound;
+  }
+  if (status === 0 || (status >= 500 && status <= 599)) {
+    return MESSAGES.unavailable;
+  }
   return MESSAGES.unknown;
 }
