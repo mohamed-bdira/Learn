@@ -274,11 +274,11 @@ Think of a hotel key card: it opens only your own room, whichever door you try. 
 1. **A restricted role.** The migration creates a database role called `app_user`. The policies apply to it. The table owner (who runs migrations) is not restricted, like a hotel manager's master key.
 2. **Saying which tenant we act for.** Before running a request's queries, the API calls `set_tenant()` in `backend/app/db/tenancy.py`. It runs two commands:
    ```sql
-     SET LOCAL ROLE app_user;                              -- use the restricted key card
-     SELECT set_config('app.tenant_id', '<acme id>', true); -- the card is for Acme's rooms
+      SET LOCAL ROLE app_user;                              -- use the restricted key card
+      SELECT set_config('app.tenant_id', '<acme id>', true); -- the card is for Acme's rooms
    ```
 
-     `LOCAL` and the `true` mean: only for this transaction. When the request ends, both are forgotten, so the next request on the same connection can't inherit Acme's card by accident.
+      `LOCAL` and the `true` mean: only for this transaction. When the request ends, both are forgotten, so the next request on the same connection can't inherit Acme's card by accident.
 3. **The policies** (in `backend/migrations/versions/20261214_0003_row_level_security.py`):
    - On `tenants`: a tenant sees only its own row.
    - On `memberships`: a tenant sees, changes and deletes only its own rows (`USING`), and cannot create a row for another tenant (`WITH CHECK`).
@@ -580,22 +580,22 @@ Otherwise, do nothing.
 
 1. Create a branch:
    ```bash
-   git checkout main
-   git pull
-   git checkout -b feature/record-last-login
+    git checkout main
+    git pull
+    git checkout -b feature/record-last-login
    ```
 2. See the exercise's tests fail (3 fail, 1 passes already):
    ```bash
-   make exercises
+    make exercises
    ```
 3. Write your code in `record_login` (delete the two TODO lines: the comment and `return`). Save with **Ctrl+S**.
 4. Run `make exercises` until it's all green, then `make check`.
 5. Write your answers to the check-in questions in the journal (Step 1.4, at the bottom of this file).
 6. Commit, push, open a pull request, and send me the link:
    ```bash
-   git add backend/ docs/
-   git commit -m "Exercise 4: record when a user signs in"
-   git push -u origin feature/record-last-login
+    git add backend/ docs/
+    git commit -m "Exercise 4: record when a user signs in"
+    git push -u origin feature/record-last-login
    ```
 
 **Hint 1 (read only if stuck): the shape.** It's one `if` with two conditions joined by `or`, and one line inside it:
@@ -638,29 +638,22 @@ Write a few lines per step: what you learned, what confused you, what broke and 
 ### Step 1.3
 
 - Failed tests (after switching off RLS on memberships):
-
-    - `test_a_tenant_sees_only_its_own_memberships`: Acme saw 3 rows instead of 2. A customer would see another company's members.
-
-    - `test_without_a_tenant_nothing_is_visible`: with no tenant set, 3 rows were visible instead of 0. A bug that forgets to set the tenant would show everyone's data.
-
-    - `test_an_unknown_tenant_sees_nothing`: a fake tenant id saw 3 rows. Anyone with a made-up id could read all data.
-
-    - `test_a_tenant_cannot_change_another_tenants_rows`: Acme changed 1 of Globex's rows. A customer could change another company's roles.
-
-    - `test_a_tenant_cannot_delete_another_tenants_rows`: Acme deleted Globex's row. A customer could remove another company's members.
-
-    - `test_a_tenant_cannot_add_rows_to_another_tenant`: the database accepted the insert. A customer could add themselves to another company.
-
+  - `test_a_tenant_sees_only_its_own_memberships`: Acme saw 3 rows instead of 2. A customer would see another company's members.
+  - `test_without_a_tenant_nothing_is_visible`: with no tenant set, 3 rows were visible instead of 0. A bug that forgets to set the tenant would show everyone's data.
+  - `test_an_unknown_tenant_sees_nothing`: a fake tenant id saw 3 rows. Anyone with a made-up id could read all data.
+  - `test_a_tenant_cannot_change_another_tenants_rows`: Acme changed 1 of Globex's rows. A customer could change another company's roles.
+  - `test_a_tenant_cannot_delete_another_tenants_rows`: Acme deleted Globex's row. A customer could remove another company's members.
+  - `test_a_tenant_cannot_add_rows_to_another_tenant`: the database accepted the insert. A customer could add themselves to another company.
   - Questions:
-
     1. RLS checks every query inside the database, even when a developer forgets the tenant filter. A code review can miss a forgotten filter; the database never does.
-
     2. An empty tenant becomes NULL, and `tenant_id = NULL` is never true, so no rows match. It fails closed: if something is wrong, show nothing instead of leaking everything.
-
     3. Connections are reused between requests. LOCAL means the role and tenant are forgotten when the transaction ends, so the next request can't inherit the previous customer's tenant.
-
     4. `users` has no tenant_id: one person can belong to several tenants. Tenant links live in `memberships`, which is protected. Which users you can see will be checked in the API (step 1.4).
 
 ### Step 1.4
 
--
+- 1) it's not encrypted but we still trust it because of the signature that only google can provide
+- 2) we check aud to check who the token belongs to even though it's seal is valid and comes from google and to check which app a token was made for
+- 3) the subject is the id for a person
+- 4) either she doesn't have the needed permisions to check or they are just not a member, we use 404 because it's more secure, 403 says that they exist but you can't see it so it leaks info
+- 5) because the api reads his role from the database?

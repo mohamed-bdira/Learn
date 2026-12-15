@@ -34,8 +34,8 @@ def record_login(user: User, now: datetime) -> None:
 
     Instructions: docs/learning/phase-1.md, step 1.4, Exercise 4.
     """
-    # TODO(exercise 4): replace this line with your code.
-    return
+    if user.last_login_at is None or now - user.last_login_at >= LOGIN_UPDATE_INTERVAL:
+        user.last_login_at = now
 
 
 async def find_or_create_user(session: AsyncSession, identity: Identity) -> User:
