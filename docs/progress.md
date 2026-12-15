@@ -20,7 +20,7 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 | 1. Add Redis to the readiness check | Done |
 | 2. Add last login time to users | Done |
 | 3. Break row-level security on purpose | Done |
-| 4. Record when a user signs in | Open |
+| 4. Record when a user signs in | Done
 
 ## Log
 
