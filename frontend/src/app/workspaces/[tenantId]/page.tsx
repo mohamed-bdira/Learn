@@ -6,7 +6,8 @@ import { Suspense } from "react";
 import { apiGet, isId, type DocumentInfo, type Me } from "@/lib/api";
 import { getSession } from "@/lib/auth/session";
 import { describeProblem } from "@/lib/problems";
-import { formatSize, uploadMessage } from "@/lib/uploads";
+import { AutoRefresh } from "@/components/AutoRefresh";
+import { formatSize, isPending, STATUS_LABELS, uploadMessage } from "@/lib/uploads";
 
 export default function WorkspacePage({
   params,
@@ -49,6 +50,8 @@ async function Workspace({ params, searchParams }: PageProps<"/workspaces/[tenan
   const { upload } = await searchParams;
   const message = uploadMessage(typeof upload === "string" ? upload : undefined);
   const canUpload = workspace.role !== "viewer";
+  // While the worker is busy with a document, check again every 2 seconds.
+  const waiting = documents.ok && documents.data.some((document) => isPending(document.status));
 
   return (
     <>
@@ -58,6 +61,7 @@ async function Workspace({ params, searchParams }: PageProps<"/workspaces/[tenan
       </div>
 
       {message && <p role="status">{message}</p>}
+      {waiting && <AutoRefresh everySeconds={2} />}
 
       {canUpload && (
         // A plain HTML form: the browser sends the file to our upload route.
@@ -109,7 +113,9 @@ async function Workspace({ params, searchParams }: PageProps<"/workspaces/[tenan
                   </a>
                 </td>
                 <td>{formatSize(document.size_bytes)}</td>
-                <td>{document.status}</td>
+                <td>
+                  <Status document={document} tenantId={tenantId} canRetry={canUpload} />
+                </td>
                 <td>{new Date(document.created_at).toLocaleString("en-GB")}</td>
               </tr>
             ))}
@@ -118,4 +124,40 @@ async function Workspace({ params, searchParams }: PageProps<"/workspaces/[tenan
       )}
     </>
   );
+}
+
+function Status({
+  document,
+  tenantId,
+  canRetry,
+}: {
+  document: DocumentInfo;
+  tenantId: string;
+  canRetry: boolean;
+}) {
+  const label = STATUS_LABELS[document.status];
+  // A document waiting more than 2 minutes was probably never queued (Redis was
+  // down at that moment, say): offer to queue it again.
+  const stuck = document.status === "uploaded" && isOlderThan(document.created_at, 120);
+  if (document.status !== "failed" && !stuck) {
+    return <>{label}</>;
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span>
+        {document.status === "failed" ? `${label}: ${document.error ?? "unknown reason"}` : label}
+      </span>
+      {canRetry && (
+        <form action={`/workspaces/${tenantId}/documents/${document.id}/process`} method="post">
+          <button type="submit" className="underline">
+            Try again
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function isOlderThan(isoDate: string, seconds: number): boolean {
+  return Date.now() - new Date(isoDate).getTime() > seconds * 1000;
 }

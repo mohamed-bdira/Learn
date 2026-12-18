@@ -24,7 +24,7 @@ pytestmark = pytest.mark.exercise
 async def test_the_same_file_twice_is_refused_with_the_first_ones_id(
     api: httpx.AsyncClient,
     provider: FakeProvider,
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     first = await upload(api, provider, world.ana, world.acme, filename="invoice.pdf")
     second = await upload(api, provider, world.ana, world.acme, filename="invoice (1).pdf")
@@ -40,7 +40,7 @@ async def test_the_same_file_twice_is_refused_with_the_first_ones_id(
 async def test_different_files_are_both_accepted(
     api: httpx.AsyncClient,
     provider: FakeProvider,
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     assert (await upload(api, provider, world.ana, world.acme, data=PDF)).status_code == 201
     assert (await upload(api, provider, world.ana, world.acme, data=PNG)).status_code == 201
@@ -49,7 +49,7 @@ async def test_different_files_are_both_accepted(
 async def test_the_same_file_in_another_workspace_is_fine(
     api: httpx.AsyncClient,
     provider: FakeProvider,
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     assert (await upload(api, provider, world.ana, world.acme)).status_code == 201
     assert (await upload(api, provider, world.carol, world.globex)).status_code == 201
@@ -58,7 +58,7 @@ async def test_the_same_file_in_another_workspace_is_fine(
 async def test_find_duplicate_looks_only_in_the_given_tenant(
     api: httpx.AsyncClient,
     provider: FakeProvider,
-    world: World,  # noqa: F811
+    world: World,
     db_session: AsyncSession,
 ) -> None:
     uploaded = await upload(api, provider, world.ana, world.acme)

@@ -39,6 +39,21 @@ services:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
 
+  worker:
+    # The same image as the API, started as the background worker (step 2.2).
+    build: ./backend
+    command: ["arq", "app.worker.WorkerSettings"]
+    environment:
+      DATABASE_URL: postgresql://learn:learn@postgres:5432/learn
+      REDIS_URL: redis://redis:6379/0
+      ENVIRONMENT: local
+      STORAGE_DIR: /data/files  # the same files as the API
+    volumes: [files:/data/files]
+    healthcheck: {disable: true}  # the image's check calls the API's port, which the worker doesn't open
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
 volumes:
   postgres-data:
   files:

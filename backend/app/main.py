@@ -10,14 +10,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
+from arq.connections import ArqRedis
 from fastapi import FastAPI
-from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api import documents, health, me, members
 from app.auth.tokens import JwksCache, TokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.database import create_engine
+from app.jobs import ArqJobQueue
 from app.storage import LocalFileStore
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Startup: open shared resources once per process.
         app.state.db_engine = create_engine(settings)
         app.state.session_factory = async_sessionmaker(app.state.db_engine, expire_on_commit=False)
-        app.state.redis = Redis.from_url(str(settings.redis_url))
+        # One Redis client for both the readiness check and the job queue. ArqRedis
+        # is a Redis client with arq's job methods added; it connects on first use.
+        app.state.redis = ArqRedis.from_url(str(settings.redis_url))
+        app.state.job_queue = ArqJobQueue(app.state.redis)
         app.state.http = httpx.AsyncClient(timeout=5.0)
         app.state.token_verifier = create_token_verifier(settings, app.state.http)
         app.state.file_store = LocalFileStore(settings.storage_dir)

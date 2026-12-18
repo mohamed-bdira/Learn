@@ -1,7 +1,16 @@
 import uuid
+from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, CheckConstraint, Enum, ForeignKey, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, UUIDPrimaryKey
@@ -48,3 +57,6 @@ class Document(UUIDPrimaryKey, CreatedAt, Base):
         ),
         default=DocumentStatus.UPLOADED,
     )
+    # Set by the worker (step 2.2): when processing finished, and why it failed.
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(String(500))  # shown to people: no internals

@@ -2,6 +2,7 @@
  * After an upload, the website goes back to the workspace page with a short
  * code in the address (?upload=too-big). These are the messages for each code.
  */
+import type { DocumentInfo } from "@/lib/api";
 import { describeProblem } from "@/lib/problems";
 
 export const UPLOAD_MESSAGES = {
@@ -11,6 +12,7 @@ export const UPLOAD_MESSAGES = {
   "wrong-type": "Only PDF, PNG, JPEG and TIFF files can be uploaded.",
   duplicate: "This file is already in the workspace.",
   "no-file": "Choose a file first.",
+  queued: "It will be processed again in a moment.",
 } as const;
 
 export type UploadCode = keyof typeof UPLOAD_MESSAGES;
@@ -20,6 +22,8 @@ export function uploadCode(status: number): UploadCode | `failed-${number}` {
   switch (status) {
     case 201:
       return "done";
+    case 202:
+      return "queued";
     case 400:
       return "empty";
     case 409:
@@ -55,4 +59,17 @@ export function formatSize(bytes: number): string {
     return `${(bytes / 1024).toFixed(1)} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** How each status is shown, and whether the worker still has to finish with it. */
+export const STATUS_LABELS: Record<DocumentInfo["status"], string> = {
+  uploaded: "Waiting",
+  processing: "Processing…",
+  ready: "Ready",
+  failed: "Failed",
+};
+
+/** True while the worker hasn't finished: the page then checks again by itself. */
+export function isPending(status: DocumentInfo["status"]): boolean {
+  return status === "uploaded" || status === "processing";
 }

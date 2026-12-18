@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { MESSAGES } from "@/lib/problems";
-import { formatSize, UPLOAD_MESSAGES, uploadCode, uploadMessage } from "@/lib/uploads";
+import { formatSize, isPending, UPLOAD_MESSAGES, uploadCode, uploadMessage } from "@/lib/uploads";
 
 describe("uploadCode and uploadMessage", () => {
   it.each([
     [201, UPLOAD_MESSAGES.done],
+    [202, UPLOAD_MESSAGES.queued],
     [400, UPLOAD_MESSAGES.empty],
     [409, UPLOAD_MESSAGES.duplicate],
     [413, UPLOAD_MESSAGES["too-big"]],
@@ -35,5 +36,14 @@ describe("formatSize", () => {
     [1_500_000, "1.4 MB"],
   ])("formats %i bytes as %s", (bytes, text) => {
     expect(formatSize(bytes)).toBe(text);
+  });
+});
+
+describe("isPending", () => {
+  it("is true while the worker hasn't finished", () => {
+    expect(isPending("uploaded")).toBe(true);
+    expect(isPending("processing")).toBe(true);
+    expect(isPending("ready")).toBe(false);
+    expect(isPending("failed")).toBe(false);
   });
 });

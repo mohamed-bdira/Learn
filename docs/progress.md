@@ -19,8 +19,8 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 
 | Step | What | Status |
 | --- | --- | --- |
-| 2.1 | Uploads: documents table, file storage, workspaces on the website | In review |
-| 2.2 | Background jobs: worker and job queue | To do |
+| 2.1 | Uploads: documents table, file storage, workspaces on the website | Done |
+| 2.2 | Background jobs: worker and job queue | In review |
 | 2.3 | Reading documents: PDF text and OCR | To do |
 | 2.4 | Chunks and embeddings | To do |
 
@@ -34,7 +34,8 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 | 4. Record when a user signs in | Done |
 | 5. Helpful error messages on the website | Done |
 | 6. Only free-tier regions in OpenTofu | Done |
-| 7. Refuse duplicate uploads | Open |
+| 7. Refuse duplicate uploads | Done |
+| 8. Exponential backoff for retries | Open |
 
 ## Log
 
@@ -45,3 +46,5 @@ Where the project stands, so anyone (or any tool) can pick up where it stopped.
 - 2026-12-15: Step 1.4 and exercise 4 merged. Step 1.5 built on branch `feature/frontend-sign-in`.
 - 2026-12-15: Step 1.5 and exercise 5 merged. Step 1.6 built on branch `feature/terraform-foundation`.
 - 2026-12-15: Step 1.6 and exercise 6 merged (Google Cloud setup postponed: no card yet). Step 2.1 built on branch `feature/document-uploads`.
+- 2026-12-15: Step 2.1 and exercise 7 merged.
+- 2026-12-18: Step 2.2 built on branch `feature/background-jobs`.

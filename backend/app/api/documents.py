@@ -20,7 +20,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import TenantAccess, get_session, require_role
+from app.db.after_commit import after_commit
 from app.documents.files import clean_filename, detect_content_type, fingerprint
+from app.jobs import JobQueue
 from app.models import Document, DocumentStatus, Role
 from app.storage import FileNotFound, FileStore
 
@@ -38,6 +40,8 @@ class DocumentOut(BaseModel):
     status: DocumentStatus
     uploaded_by: uuid.UUID | None
     created_at: datetime
+    processed_at: datetime | None
+    error: str | None
 
     @classmethod
     def of(cls, document: Document) -> "DocumentOut":
@@ -50,12 +54,28 @@ class DocumentOut(BaseModel):
             status=document.status,
             uploaded_by=document.uploaded_by,
             created_at=document.created_at,
+            processed_at=document.processed_at,
+            error=document.error,
         )
 
 
 def get_file_store(request: Request) -> FileStore:
     store: FileStore = request.app.state.file_store
     return store
+
+
+def get_job_queue(request: Request) -> JobQueue:
+    queue: JobQueue = request.app.state.job_queue
+    return queue
+
+
+def queue_processing(session: AsyncSession, queue: JobQueue, document: Document) -> None:
+    """Once this transaction is saved, ask the worker to process the document."""
+    tenant_id, document_id = str(document.tenant_id), str(document.id)
+    after_commit(
+        session,
+        lambda: queue.enqueue("process_document", tenant_id=tenant_id, document_id=document_id),
+    )
 
 
 def get_max_upload_bytes(request: Request) -> int:
@@ -98,6 +118,7 @@ async def upload_document(
     access: TenantAccess = Depends(require_role(Role.EDITOR)),  # noqa: B008
     session: AsyncSession = Depends(get_session),  # noqa: B008
     store: FileStore = Depends(get_file_store),  # noqa: B008
+    queue: JobQueue = Depends(get_job_queue),  # noqa: B008
     max_bytes: int = Depends(get_max_upload_bytes),
 ) -> DocumentOut:
     # Read one byte more than allowed: if we get it, the file is too big.
@@ -143,6 +164,7 @@ async def upload_document(
     await session.flush()
     await store.put(document.storage_key, data)
     await session.refresh(document)  # reads created_at, which the database filled in
+    queue_processing(session, queue, document)
     logger.info("Tenant %s: stored document %s", access.tenant_id, document.id)
     return DocumentOut.of(document)
 
@@ -192,6 +214,28 @@ async def download_document(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.post("/{document_id}/process", status_code=status.HTTP_202_ACCEPTED)
+async def process_again(
+    document_id: uuid.UUID,
+    access: TenantAccess = Depends(require_role(Role.EDITOR)),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    queue: JobQueue = Depends(get_job_queue),  # noqa: B008
+) -> DocumentOut:
+    """Ask for a document to be processed again: after a failure, or if it has
+    waited too long. 202 Accepted: "I've taken note, it will happen soon"."""
+    document = await _get_document(session, access.tenant_id, document_id)
+    if document.status not in (DocumentStatus.UPLOADED, DocumentStatus.FAILED):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail=f"The document is already {document.status.value}"
+        )
+    document.status = DocumentStatus.UPLOADED
+    document.error = None
+    document.processed_at = None
+    await session.flush()
+    queue_processing(session, queue, document)
+    return DocumentOut.of(document)
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

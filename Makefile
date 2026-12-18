@@ -1,5 +1,5 @@
 # Common tasks. Run `make help` to list them.
-.PHONY: help up down logs api web web-install test exercises lint format typecheck check check-backend check-web check-infra infra-bootstrap infra-init infra-plan infra-apply infra-test migrate migration downgrade db-shell token workspace
+.PHONY: help up down logs api worker web web-install test exercises lint format typecheck check check-backend check-web check-infra infra-bootstrap infra-init infra-plan infra-apply infra-test migrate migration downgrade db-shell token workspace
 
 # Local defaults, matching docker-compose.yml. Variables already set in your shell win.
 DATABASE_URL ?= postgresql://learn:learn@localhost:5432/learn
@@ -9,17 +9,20 @@ export DATABASE_URL REDIS_URL
 help:  ## Show this list
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-up:  ## Start the local stack (Postgres, Redis, API) in Docker
+up:  ## Start the local stack (Postgres, Redis, API, worker) in Docker
 	docker compose up -d --build
 
 down:  ## Stop the local stack (data is kept)
 	docker compose down
 
-logs:  ## Follow the API's logs
-	docker compose logs -f api
+logs:  ## Follow the API's and the worker's logs
+	docker compose logs -f api worker
 
 api:  ## Run the API on your machine with auto-reload (needs `make up` for Postgres and Redis)
 	cd backend && uv run uvicorn --factory app.main:create_app --reload
+
+worker:  ## Run the background worker on your machine (step 2.2; needs `make up` for Postgres and Redis)
+	cd backend && uv run arq app.worker.WorkerSettings
 
 web-install:  ## Install the frontend's packages (after cloning, or when package-lock.json changes)
 	cd frontend && npm ci

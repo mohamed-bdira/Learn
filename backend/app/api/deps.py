@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.tokens import Identity, InvalidToken, TokenVerifier
 from app.auth.users import SignInRefused, find_or_create_user
+from app.db.after_commit import run_after_commit
 from app.db.tenancy import set_tenant
 from app.models import Membership, Role, User
 
@@ -41,9 +42,12 @@ ROLE_RANK = {Role.VIEWER: 1, Role.EDITOR: 2, Role.ADMIN: 3}
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     """One database transaction per request: committed if the request succeeds,
-    rolled back if it raises."""
-    async with request.app.state.session_factory() as session, session.begin():
-        yield session
+    rolled back if it raises. Then, only after a commit, whatever the endpoint
+    registered with after_commit() runs (step 2.2: putting jobs on the queue)."""
+    async with request.app.state.session_factory() as session:
+        async with session.begin():
+            yield session
+        await run_after_commit(session)
 
 
 def get_token_verifier(request: Request) -> TokenVerifier | None:

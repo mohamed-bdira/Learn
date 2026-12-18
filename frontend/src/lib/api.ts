@@ -72,6 +72,8 @@ export type DocumentInfo = {
   status: "uploaded" | "processing" | "ready" | "failed";
   uploaded_by: string | null;
   created_at: string;
+  processed_at: string | null;
+  error: string | null; // why processing failed, in words for people
 };
 
 /** Ids in our URLs are UUIDs. Checking them stops a crafted URL like

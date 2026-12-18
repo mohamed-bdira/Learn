@@ -53,7 +53,7 @@ They only apply when the API says who is asking, with `act_as_user()` in `backen
 
 **3. The row and the bytes live apart.** A database is great at small facts you search and filter (names, dates, statuses), and bad at storing 20 MB files: backups get huge, and every query gets slower. So, like almost every real product:
 
-- the `documents` **table** holds the facts: name, type, size, fingerprint, status, who uploaded it, and `storage_key`, the place where its bytes are;
+- the **`documents` table** holds the facts: name, type, size, fingerprint, status, who uploaded it, and `storage_key`, the place where its bytes are;
 - **file storage** holds the bytes.
 
 On your computer, file storage is a folder: `backend/data/files/`. In production (Phase 4) it will be **object storage**, a cloud service made for files. The code only knows an **interface**, `FileStore` (`backend/app/storage/base.py`): three methods, `put`, `get` and `delete`. `LocalFileStore` is the folder version. Production gets a second class with the same three methods, and nothing else in the code changes. (In Python, that kind of interface is called a `Protocol`: any class with those methods counts.)
@@ -183,25 +183,24 @@ The endpoint already calls your function and answers 409 when it finds something
 
 1. Create a branch:
    ```bash
-    git checkout main
-    git pull
-    git checkout -b feature/duplicate-uploads
+   git checkout main
+   git pull
+   git checkout -b feature/duplicate-uploads
    ```
 2. See the exercise's tests fail (in `test_exercise_7_duplicates.py`, 2 fail and 2 pass already):
    ```bash
-    make exercises
+   make exercises
    ```
-
-    The failures end with the same `UniqueViolationError` you saw in Terminal 1.
+   The failures end with the same `UniqueViolationError` you saw in Terminal 1.
 3. In `find_duplicate`, replace the two TODO lines (the comment and `return None`) with your code. Save with **Ctrl+S**.
 4. Run `make exercises` until it's all green, then `make check`.
 5. Try it on the website: upload the same PDF twice. You should see **This file is already in the workspace.**
 6. Write your answers to the check-in questions in the journal (Step 2.1, at the bottom of this file).
 7. Commit, push, open a pull request, and send me the link:
    ```bash
-    git add backend/ docs/
-    git commit -m "Exercise 7: refuse duplicate uploads"
-    git push -u origin feature/duplicate-uploads
+   git add backend/ docs/
+   git commit -m "Exercise 7: refuse duplicate uploads"
+   git push -u origin feature/duplicate-uploads
    ```
 
 **Hint 1 (read only if stuck): copy from below.** Look at `_get_document`, right under your function. It finds one document by two conditions, with `session.scalar(select(...).where(..., ...))`. Yours is almost the same: you `return` the result instead of checking it, and the two conditions are different.
@@ -218,6 +217,188 @@ The endpoint already calls your function and answers 409 when it finds something
 4. After Exercise 7, the API checks for duplicates **and** the database has a unique constraint. Why keep both? (Hint: two uploads of the same file at the same moment.)
 5. Why couldn't the row-level security policies from step 1.3 answer "which workspaces am I in?"
 
+## Step 2.2: background jobs
+
+In step 2.1, an upload stores the file and stops there: every document stays `uploaded` forever. Soon, each document needs real work: reading 30 pages of text (step 2.3), recognising the words on a scanned photo, and working out what each paragraph means (step 2.4). That can take seconds or minutes.
+
+At the end of this step, you upload a PDF and its status changes **by itself**: **Waiting**, then **Ready**, without you reloading the page. A second program, the **worker**, did the work in the background.
+
+### The big picture: a kitchen
+
+Think of a restaurant. The waiter doesn't cook your meal while you stand at the counter. They write a **ticket**, pin it on the kitchen's rail, and come back to you at once. A cook takes the ticket when they're free, cooks, and the meal arrives.
+
+```
+Browser ──upload──▶ API ──(1) row + file, commit──▶ Postgres
+                     │
+                     └──(2) a ticket: "process document 327e..."──▶ Redis (the queue)
+                                                                       │
+                                                      (3) takes it ◀───┘
+                                                    Worker ──(4) "processing", then "ready"──▶ Postgres
+Browser ◀──(5) every 2 seconds: "how is it going?"── website ◀── API
+```
+
+| Restaurant | Our system | Where in the code |
+| --- | --- | --- |
+| The waiter | The API | `backend/app/api/documents.py` |
+| A ticket | A **job**: a function name and its arguments | `process_document`, with a tenant id and a document id |
+| The rail | The **queue**, kept in Redis | `backend/app/jobs/queue.py` |
+| The cook | The **worker**, a separate program | `backend/app/worker.py`, started with `make worker` |
+| What the cook does | Processing | `backend/app/documents/processing.py` |
+
+Why a separate program, instead of doing it in the API?
+
+- **Nobody waits.** The upload answers in a fraction of a second, however long the processing takes. Long requests also get cut off: browsers and cloud platforms give up after a while.
+- **Nothing is lost.** The ticket waits in Redis. If the worker is stopped or crashes, the job is still there when it starts again.
+- **Each part grows on its own.** Busy day? Start more workers, without touching the API.
+
+We use **arq**, a small Python library that keeps the queue in Redis. The rest of the code only knows the `JobQueue` interface (one method, `enqueue`), so in production another queue service can take its place, like `FileStore` in step 2.1.
+
+### Concepts
+
+**1. Queue the job only after the commit.** If the API put the ticket on the rail *before* saving the row, two things could go wrong:
+
+- the worker is fast and looks for the document before it's saved: it finds nothing;
+- the request fails after queueing, the row is rolled back, and the worker processes a document that doesn't exist.
+
+So the upload says "**after the commit**, queue this job" (`after_commit()` in `backend/app/db/after_commit.py`), and `get_session` runs it only once the transaction is saved. If the request fails, the job is never queued.
+
+The opposite risk remains: the row is saved, then Redis is down at that very moment, so the ticket is lost. The document then stays **Waiting**. After 2 minutes, the website offers **Try again** next to it, which queues the job again.
+
+**2. The status is how the parts talk.** The API and the worker never call each other. They share the document's `status` in the database:
+
+```
+uploaded ──▶ processing ──▶ ready
+                 │
+                 └────────▶ failed   ("Try again" puts it back to uploaded)
+```
+
+The website shows it as **Waiting**, **Processing…**, **Ready** or **Failed**. While any document is Waiting or Processing, the page asks the server for fresh data every 2 seconds (`frontend/src/components/AutoRefresh.tsx`). This is called **polling**. It's the only part of the page that runs in your browser: a tiny component marked `"use client"`. When nothing is pending, it isn't shown any more, so the checking stops.
+
+**3. A job may run twice: make it harmless.** Queues promise that a job runs **at least once**, not exactly once. If the worker crashes halfway, arq runs the job again. So `process_document` is **idempotent**: running it twice gives the same result as running it once. A document that is already `ready` is left alone, and a document that was deleted meanwhile is skipped without an error.
+
+**4. Temporary and permanent problems.** When something goes wrong, the question is: could trying again help?
+
+- **Temporary** (storage didn't answer, a network hiccup): yes. The job raises arq's `Retry`, and arq runs it again later. After `MAX_TRIES` attempts (4), we give up and mark the document **failed**.
+- **Permanent** (the file is missing, or damaged: its fingerprint no longer matches): no. Trying again 4 times would only waste time, so the document is marked **failed** at once, with a reason a person understands.
+
+**5. Wait longer after each failure (exponential backoff).** If storage is down, retrying every second hammers it while it's trying to recover, and every worker does the same. So we wait **10 seconds**, then **20**, then **40**: twice as long each time, up to a maximum of 5 minutes. That's **exponential backoff**, and you'll write it in Exercise 8. (Big systems also add a little randomness, called **jitter**, so a thousand workers don't all retry in the same second.)
+
+**6. The worker respects tenants too.** A job names a tenant and a document. The worker calls `set_tenant()` from step 1.3 before reading anything, like an API request, so row-level security applies to it too. A job that names Acme's document with Globex as the tenant finds nothing (there's a test for it).
+
+**7. Short transactions.** The worker opens a transaction to set `processing`, closes it, reads the file, then opens a new one to set `ready`. Nothing is held open during the slow part, so other requests never wait on it.
+
+### What's new in the code
+
+| File | What it does |
+| --- | --- |
+| `backend/app/jobs/queue.py` | `JobQueue` (the interface) and `ArqJobQueue` (Redis) |
+| `backend/app/db/after_commit.py` | "Run this once the transaction is saved" |
+| `backend/app/documents/processing.py` | What the worker does: statuses, checks, retries |
+| `backend/app/worker.py` | The worker program: its jobs and settings |
+| `backend/migrations/versions/..._0006_document_processing.py` | Two new columns: `processed_at` and `error` |
+| `backend/app/api/documents.py` | Upload now queues a job; new `POST .../process` ("Try again", editors) |
+| `frontend/src/components/AutoRefresh.tsx` | Checks again every 2 seconds while something is pending |
+| `frontend/src/app/workspaces/.../process/route.ts` | The **Try again** button |
+| `docker-compose.yml` | A `worker` service: the same image as the API, started as the worker |
+
+### The tests
+
+- `tests/test_processing.py`: an upload queues exactly one job, and a refused upload none; a good document becomes ready; processing twice changes nothing; a deleted document is skipped; a job can't reach another tenant's document; a damaged or missing file fails at once; unreachable storage is retried, and fails after the last attempt; **Try again** works for editors, not for viewers, and not on a ready document.
+- `tests/test_after_commit.py`: callbacks run in order, once; a failing one doesn't stop the others; and with the real session, they run after a commit and never after a failed request.
+
+The tests call the worker's function directly, the way arq would. They need no real worker.
+
+### Try it
+
+Four terminals again. In each one, start with `cd ~/Learn`.
+
+**1. Get the code and start the API.** In **Terminal 1**:
+
+```bash
+git checkout main
+git pull
+docker compose up -d postgres redis
+docker compose stop api worker
+make migrate
+make api
+```
+
+Why `stop api worker`? `make up` now also starts a worker **in Docker**. That one keeps its files in Docker's own storage, not in `backend/data/files`, so it couldn't find the files your `make api` stores: it would mark every document failed with "The file is missing from storage".
+
+**2. Start the worker.** In **Terminal 2**:
+
+```bash
+make worker
+```
+
+It prints `Starting worker for 1 functions: process_document`, then `Worker ready`, and waits.
+
+**3. Start the website.** In **Terminal 3**:
+
+```bash
+make web
+```
+
+**4. Upload, and watch.** Open your workspace at http://localhost:3000, and upload a PDF you haven't uploaded before. The status says **Waiting**, then **Ready** a moment later: don't reload, just watch. In Terminal 2, two lines appear: `→ ...process_document(...)` (the job starts) and `← ...process_document ●` (it's done).
+
+**5. Stop the cook.** Stop the worker in Terminal 2 with **Ctrl+C**. Upload another new PDF: it stays **Waiting**, and keeps waiting. The ticket is on the rail. Look at it, in **Terminal 4**:
+
+```bash
+docker compose exec redis redis-cli keys 'arq:*'
+```
+
+You'll see `arq:queue` (the rail) and `arq:job:...` (your ticket). The `arq:result:...` keys are the results of jobs already done: arq keeps them for an hour.
+
+**6. Start the cook again.** In Terminal 2, `make worker` again. Within a second it takes the waiting job, and the website shows **Ready** by itself. Nothing was lost while the worker was down.
+
+When you're done, stop everything with **Ctrl+C** in Terminals 1, 2 and 3.
+
+### Exercise 8: wait longer after each failure
+
+`retry_delay(attempt)` in `backend/app/documents/processing.py` says how many seconds to wait after a failed attempt. Right now it always says 10. Make it double each time, but never go over 5 minutes:
+
+| Attempt that failed | 1 | 2 | 3 | 4 | 5 | 6 | 7 and more |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Seconds to wait | 10 | 20 | 40 | 80 | 160 | 300 (not 320) | 300 |
+
+The file already has two constants for you: `RETRY_BASE_SECONDS` (10) and `RETRY_MAX_SECONDS` (300). Use them instead of typing 10 and 300.
+
+**Steps:**
+
+1. Create a branch:
+   ```bash
+   git checkout main
+   git pull
+   git checkout -b feature/retry-backoff
+   ```
+2. See the exercise's tests fail (in `test_exercise_8_retry_delay.py`, 8 fail and 1 passes already):
+   ```bash
+   make exercises
+   ```
+3. In `retry_delay`, replace the two TODO lines (the comment and `return RETRY_BASE_SECONDS`) with your code. Save with **Ctrl+S**.
+4. Run `make exercises` until it's all green, then `make check`.
+5. Write your answers to the check-in questions in the journal (Step 2.2, at the bottom of this file).
+6. Commit, push, open a pull request, and send me the link:
+   ```bash
+   git add backend/ docs/
+   git commit -m "Exercise 8: exponential backoff for retries"
+   git push -u origin feature/retry-backoff
+   ```
+
+**Hint 1 (read only if stuck): powers of two.** In Python, `**` means "to the power of": `2 ** 3` is `2 × 2 × 2`, so 8. Doubling for each attempt means multiplying the base by a power of two. Attempt 1 must give 10, so the power must be `2 ** 0` (which is 1) for attempt 1, `2 ** 1` for attempt 2, `2 ** 2` for attempt 3... What do you write with `attempt` to get 0, 1, 2...?
+
+**Hint 2 (read only if stuck): the maximum.** Python's `min(a, b)` gives the smaller of two numbers: `min(320, 300)` is 300, `min(40, 300)` is 40. Keep the wait in a variable on one line, then `return min(...)` on the next.
+
+**Hint 3 (read only if stuck): if `make check` says "Returning Any".** The tests pass, but the type checker complains: `Returning Any from function declared to return "int"`. That's because `2 ** n` can be a decimal number when `n` is negative (`2 ** -1` is 0.5), so Python's type information can't promise a whole number. Wrap your calculation in `int(...)`: `delay = int(...)`. That tells the type checker "this is a whole number".
+
+### Check-in questions
+
+1. Why does the upload answer at once, instead of waiting until the document is processed?
+2. Why is the job queued **after** the commit, and not before?
+3. What does **idempotent** mean, and why must `process_document` be idempotent?
+4. Why wait longer after each failure instead of trying again at once? And why give up after `MAX_TRIES`?
+5. In Try it, you stopped the worker and uploaded a document. Where was the job while the worker was stopped, and what happened when it started again?
+
 ## Journal
 
 Write a few lines per step: what you learned, what confused you, what broke and how you fixed it.
@@ -233,3 +414,7 @@ Write a few lines per step: what you learned, what confused you, what broke and 
   4. The API check answers 409 with the existing document's id. The unique constraint still blocks the duplicate when two uploads of the same file pass that check at the same moment.
 
   5. The step 1.3 policies only show the one tenant in the URL. "Which workspaces am I in?" has to look across tenants, so those policies would return nothing.
+
+### Step 2.2
+
+-
